@@ -9,7 +9,7 @@ window.DPRO_FLOWER_CONFIG = Object.freeze({
 });
 
 /* DPRO FLOWER PRODUCT READY R2 browser compatibility layer */
-window.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", () => {
   "use strict";
 
   const DPRO = window.DPRO;
