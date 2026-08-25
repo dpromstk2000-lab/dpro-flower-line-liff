@@ -36,9 +36,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          URL="https://dpromstk2000-lab.github.io/dpro-flower-line-liff/config.js"
+          URL="https://dpromstk2000-lab.github.io/dpro-flower-line-liff/config.js?v=FLOWER-15"
           for i in $(seq 1 20); do
-            BODY="$(curl -fsSL "${URL}?r2qa=$(date +%s)" || true)"
+            BODY="$(curl -fsSL "${URL}" || true)"
             if grep -q 'flower-product-ready-v2' <<<"$BODY" && grep -q 'FLOWER-PRODUCT-READY-R2-20260825' <<<"$BODY"; then
               echo "R2_CONFIG_LIVE=PASS"
               exit 0
@@ -108,21 +108,35 @@ jobs:
               await page.waitForTimeout(1800);
 
               if(target.kind==='owner'){
-                if(await page.locator('#adminLock').isVisible().catch(()=>false)){
-                  loginAttempted=true;
-                  await page.locator('#adminCode').fill('1234');
-                  await page.locator('#loginButton').click();
-                  try{await page.locator('#adminApp').waitFor({state:'visible',timeout:20000});await page.waitForTimeout(1800);}catch{loginError=await page.locator('#loginAlert').textContent().catch(()=> '')||'adminApp not visible';}
+                const appLocator=page.locator('#adminApp');
+                if(!(await appLocator.isVisible().catch(()=>false))){
+                  await appLocator.waitFor({state:'visible',timeout:6000}).catch(()=>{});
                 }
-                operationalView=await page.locator('#adminApp').isVisible().catch(()=>false);
+                if(!(await appLocator.isVisible().catch(()=>false)) && await page.locator('#adminLock').isVisible().catch(()=>false)){
+                  loginAttempted=true;
+                  const button=page.locator('#loginButton');
+                  if(await button.isEnabled().catch(()=>false)){
+                    await page.locator('#adminCode').fill('1234');
+                    await button.click();
+                  }
+                  try{await appLocator.waitFor({state:'visible',timeout:20000});await page.waitForTimeout(1800);}catch{loginError=await page.locator('#loginAlert').textContent().catch(()=> '')||'adminApp not visible';}
+                }
+                operationalView=await appLocator.isVisible().catch(()=>false);
               } else if(target.kind==='ipad'){
-                if(await page.locator('#adminLock').isVisible().catch(()=>false)){
-                  loginAttempted=true;
-                  await page.locator('#adminCode').fill('1234');
-                  await page.locator('#loginButton').click();
-                  try{await page.locator('#ipadApp').waitFor({state:'visible',timeout:20000});await page.waitForTimeout(1800);}catch{loginError=await page.locator('#loginAlert').textContent().catch(()=> '')||'ipadApp not visible';}
+                const appLocator=page.locator('#ipadApp');
+                if(!(await appLocator.isVisible().catch(()=>false))){
+                  await appLocator.waitFor({state:'visible',timeout:6000}).catch(()=>{});
                 }
-                operationalView=await page.locator('#ipadApp').isVisible().catch(()=>false);
+                if(!(await appLocator.isVisible().catch(()=>false)) && await page.locator('#adminLock').isVisible().catch(()=>false)){
+                  loginAttempted=true;
+                  const button=page.locator('#loginButton');
+                  if(await button.isEnabled().catch(()=>false)){
+                    await page.locator('#adminCode').fill('1234');
+                    await button.click();
+                  }
+                  try{await appLocator.waitFor({state:'visible',timeout:20000});await page.waitForTimeout(1800);}catch{loginError=await page.locator('#loginAlert').textContent().catch(()=> '')||'ipadApp not visible';}
+                }
+                operationalView=await appLocator.isVisible().catch(()=>false);
               } else {
                 operationalView=await page.locator('h1').isVisible().catch(()=>false) && await page.locator('#orderForm').count().then(n=>n>0).catch(()=>false);
               }
@@ -149,13 +163,18 @@ jobs:
           let staffOperational=false,staffError='';
           try{
             await page.goto(`${base}/staff.html?demo=1&r2qa=${cacheBust}`,{waitUntil:'domcontentloaded',timeout:45000});
-            await page.waitForTimeout(1200);
-            const input=page.locator('#adminCode');
-            await input.fill('DESIGNER01');
-            await page.locator('#loginButton').click();
-            await page.locator('#staffApp').waitFor({state:'visible',timeout:20000});
-            await page.waitForTimeout(2200);
-            staffOperational=true;
+            const appLocator=page.locator('#staffApp');
+            await appLocator.waitFor({state:'visible',timeout:7000}).catch(()=>{});
+            if(!(await appLocator.isVisible().catch(()=>false))){
+              const button=page.locator('#loginButton');
+              if(await button.isVisible().catch(()=>false) && await button.isEnabled().catch(()=>false)){
+                await page.locator('#adminCode').fill('DESIGNER01');
+                await button.click();
+              }
+              await appLocator.waitFor({state:'visible',timeout:20000});
+            }
+            await page.waitForTimeout(2500);
+            staffOperational=await appLocator.isVisible().catch(()=>false);
           }catch(e){staffError=String(e?.stack||e?.message||e);}
           const staffBridgePass=staffOperational&&staffRequests.some(r=>r.throughGateway&&r.hasStaffToken&&!r.hasAdminCode);
           await page.screenshot({path:`${outDir}/ready-041_staff_1024x900.png`,fullPage:true}).catch(()=>{});
