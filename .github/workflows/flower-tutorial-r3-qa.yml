@@ -40,11 +40,16 @@ jobs:
         run: |
           set -euo pipefail
           for i in {1..30}; do
-            if curl -fsSL "${BASE_URL}/tutorial.js?sha=${GITHUB_SHA}" | grep -q 'DPRO_TUTORIAL_STANDARD.V1.1'; then
-              if curl -fsSL "${BASE_URL}/tutorial.css?sha=${GITHUB_SHA}" | grep -q 'dpro-tutorial'; then
-                exit 0
-              fi
+            js_tmp="$(mktemp)"
+            css_tmp="$(mktemp)"
+            if curl -fsSL "${BASE_URL}/tutorial.js?sha=${GITHUB_SHA}" -o "$js_tmp" \
+              && grep -q 'DPRO_TUTORIAL_STANDARD_V1.1' "$js_tmp" \
+              && curl -fsSL "${BASE_URL}/tutorial.css?sha=${GITHUB_SHA}" -o "$css_tmp" \
+              && grep -q 'dpro-tutorial' "$css_tmp"; then
+              rm -f "$js_tmp" "$css_tmp"
+              exit 0
             fi
+            rm -f "$js_tmp" "$css_tmp"
             sleep 10
           done
           echo "GitHub Pages tutorial files were not ready" >&2
@@ -72,7 +77,7 @@ jobs:
           async function check(name, fn) { try { await fn(); pass(name); } catch (e) { fail(name,e); } }
           function state(step, phase='active', route='demo-guide.html') {
             return {
-              schema:'DPRO_TUTORIAL_STANDARD.V1.1', system:'FLOWER', tutorial:'first10', version:1,
+              schema:'DPRO_TUTORIAL_STANDARD_V1.1', system:'FLOWER', tutorial:'first10', version:1,
               step, phase, source_route:route, resume_route:route, completed_steps:[],
               last_focus_hint:'dproTutorialNext', updated_at:new Date().toISOString()
             };
@@ -279,8 +284,9 @@ jobs:
 
             await check('InteractiveControlsNoDragContract', async () => {
               const text = await (await fetch(`${BASE}/tutorial.js?qa=${Date.now()}`)).text();
-              assert(!/\.addEventListener\(["']pointerdown["'][\s\S]{0,100}(button|a|input|select|textarea)/i.test(text),'pointerdown bound to interactive control');
-              assert(/dproTutorialDragHandle["']\)\.addEventListener\(["']pointerdown/.test(text),'dedicated handle pointerdown missing');
+              const pointerBindings = [...text.matchAll(/[^\n;]{0,180}\.addEventListener\(["']pointerdown["']/g)].map(m => m[0]);
+              assert(pointerBindings.length === 1, `pointerdown binding count=${pointerBindings.length}: ${pointerBindings.join(' | ')}`);
+              assert(/#dproTutorialDragHandle/.test(pointerBindings[0]), `pointerdown is not dedicated handle: ${pointerBindings[0]}`);
             });
 
             await check('BusinessMutation0', async () => {
