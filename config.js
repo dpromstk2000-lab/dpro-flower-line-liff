@@ -154,3 +154,24 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelector("#clearCodeButton")?.addEventListener("click", revokeOwner, { capture: true });
   }
 });
+
+/* DPRO TUTORIAL STANDARD V1.1 / FLOWER R3 additive loader */
+(() => {
+  "use strict";
+  const route = String(location.pathname || "").split("/").pop() || "index.html";
+  const enabledRoutes = new Set(["catalog.html", "index.html", "member.html", "owner.html", "system-check.html"]);
+  if (!enabledRoutes.has(route)) return;
+  if (!document.querySelector('link[data-dpro-tutorial="flower"]')) {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = "tutorial.css?v=FLOWER-TUTORIAL-R3-20260827";
+    link.dataset.dproTutorial = "flower";
+    document.head.appendChild(link);
+  }
+  if (!document.querySelector('script[data-dpro-tutorial="flower"]')) {
+    const script = document.createElement("script");
+    script.src = "tutorial.js?v=FLOWER-TUTORIAL-R3-20260827";
+    script.dataset.dproTutorial = "flower";
+    document.head.appendChild(script);
+  }
+})();
