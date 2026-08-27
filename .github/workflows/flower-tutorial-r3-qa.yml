@@ -1,0 +1,328 @@
+name: FLOWER Tutorial R3 QA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tutorial.js'
+      - 'tutorial.css'
+      - 'config.js'
+      - 'demo-guide.html'
+      - '.github/workflows/flower-tutorial-r3-qa.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  tutorial-r3-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BASE_URL: https://dpromstk2000-lab.github.io/dpro-flower-line-liff
+      STORAGE_KEY: dpro_tutorial_flower_standard_v1_1_first10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Wait for GitHub Pages tutorial files
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in {1..30}; do
+            if curl -fsSL "${BASE_URL}/tutorial.js?sha=${GITHUB_SHA}" | grep -q 'DPRO_TUTORIAL_STANDARD.V1.1'; then
+              if curl -fsSL "${BASE_URL}/tutorial.css?sha=${GITHUB_SHA}" | grep -q 'dpro-tutorial'; then
+                exit 0
+              fi
+            fi
+            sleep 10
+          done
+          echo "GitHub Pages tutorial files were not ready" >&2
+          exit 1
+
+      - name: Run R3 live browser QA
+        id: qa
+        shell: bash
+        run: |
+          cat > r3-qa.mjs <<'NODE'
+          import fs from 'node:fs';
+          import { chromium } from 'playwright';
+
+          const BASE = process.env.BASE_URL.replace(/\/$/, '');
+          const KEY = process.env.STORAGE_KEY;
+          const results = [];
+          const mutationRequests = [];
+          const sessionRequests = [];
+          const tutorialErrors = [];
+          const metrics = [];
+
+          function pass(name, detail='') { results.push({ok:true,name,detail}); }
+          function fail(name, err) { results.push({ok:false,name,detail:String(err?.stack || err)}); }
+          function assert(cond, msg='assertion failed') { if (!cond) throw new Error(msg); }
+          async function check(name, fn) { try { await fn(); pass(name); } catch (e) { fail(name,e); } }
+          function state(step, phase='active', route='demo-guide.html') {
+            return {
+              schema:'DPRO_TUTORIAL_STANDARD.V1.1', system:'FLOWER', tutorial:'first10', version:1,
+              step, phase, source_route:route, resume_route:route, completed_steps:[],
+              last_focus_hint:'dproTutorialNext', updated_at:new Date().toISOString()
+            };
+          }
+          function mutationClass(url, method) {
+            if (!['POST','PUT','PATCH','DELETE'].includes(method)) return 'READ';
+            if (/\/api\/(admin\/login|staff\/session|owner\/session)(?:\?|$)/.test(url)) return 'SESSION';
+            return 'BUSINESS';
+          }
+          async function attachAudit(page) {
+            page.on('request', req => {
+              const cls = mutationClass(req.url(), req.method());
+              if (cls === 'BUSINESS') mutationRequests.push(`${req.method()} ${req.url()}`);
+              if (cls === 'SESSION') sessionRequests.push(`${req.method()} ${req.url()}`);
+            });
+            page.on('pageerror', e => {
+              const text = String(e?.stack || e);
+              if (/tutorial\.js/i.test(text)) tutorialErrors.push(`pageerror ${text}`);
+            });
+            page.on('console', msg => {
+              if (msg.type() !== 'error') return;
+              const loc = msg.location();
+              if (/tutorial\.js/i.test(String(loc?.url || '')) || /dpro.?tutorial/i.test(msg.text())) {
+                tutorialErrors.push(`console ${msg.text()} @ ${loc?.url || ''}:${loc?.lineNumber || 0}`);
+              }
+            });
+          }
+          async function open(context, path, {seed=null}={}) {
+            const page = await context.newPage();
+            await attachAudit(page);
+            if (seed) {
+              await page.goto(`${BASE}/demo-guide.html?qa_seed=${Date.now()}`, {waitUntil:'domcontentloaded', timeout:60000});
+              await page.evaluate(({key,value}) => localStorage.setItem(key, JSON.stringify(value)), {key:KEY,value:seed});
+            }
+            await page.goto(`${BASE}/${path}${path.includes('?')?'&':'?'}qa=${Date.now()}`, {waitUntil:'domcontentloaded', timeout:60000});
+            await page.waitForSelector('#dproTutorialRoot', {timeout:15000});
+            return page;
+          }
+          async function rect(page, sel) { return page.locator(sel).boundingBox(); }
+          function near(a,b,tol=2){return Math.abs(a-b)<=tol;}
+
+          const browser = await chromium.launch({headless:true});
+          try {
+            await check('Exactly10Steps', async () => {
+              const r = await fetch(`${BASE}/tutorial.js?qa=${Date.now()}`);
+              assert(r.ok, `tutorial.js HTTP ${r.status}`);
+              const text = await r.text();
+              const block = text.match(/const\s+STEPS\s*=\s*\[([\s\S]*?)\n\s*\];/);
+              assert(block, 'STEPS array not found');
+              const nums = [...block[1].matchAll(/\bn\s*:\s*(\d+)\s*,/g)].map(m=>Number(m[1]));
+              assert(nums.length===10, `step count=${nums.length}`);
+              assert(nums.every((n,i)=>n===i+1), `step order=${nums.join(',')}`);
+            });
+
+            await check('StartAndDemoGuideCSS', async () => {
+              const context = await browser.newContext({viewport:{width:1440,height:1000}});
+              const page = await open(context, 'demo-guide.html?tutorial=start');
+              await page.waitForFunction(() => !document.querySelector('#dproTutorialRoot').hidden);
+              assert((await page.locator('#dproTutorialStepLabel').textContent()).includes('1 / 10'));
+              const css = await page.locator('#dproTutorialRoot').evaluate(el => {
+                const s=getComputedStyle(el); return {position:s.position,maxWidth:s.maxWidth,zIndex:s.zIndex};
+              });
+              assert(css.position==='fixed', `tutorial CSS not applied: ${JSON.stringify(css)}`);
+              await context.close();
+            });
+
+            await check('DesktopDragAndDedicatedHandleOnly', async () => {
+              const context = await browser.newContext({viewport:{width:1440,height:1000}});
+              const page = await open(context, 'demo-guide.html?tutorial=start');
+              const before = await rect(page,'#dproTutorialRoot');
+              const h = await rect(page,'#dproTutorialDragHandle'); assert(h,'handle missing');
+              await page.mouse.move(h.x+h.width/2,h.y+h.height/2); await page.mouse.down();
+              await page.mouse.move(h.x+h.width/2-130,h.y+h.height/2+80,{steps:5}); await page.mouse.up();
+              const moved = await rect(page,'#dproTutorialRoot');
+              assert(!near(before.x,moved.x,5) || !near(before.y,moved.y,5),'handle drag did not move card');
+              const nb = await rect(page,'#dproTutorialNext');
+              const beforeButtonDrag = await rect(page,'#dproTutorialRoot');
+              await page.mouse.move(nb.x+nb.width/2,nb.y+nb.height/2); await page.mouse.down();
+              await page.mouse.move(nb.x+nb.width/2+100,nb.y+nb.height/2+60,{steps:4}); await page.mouse.up();
+              const afterButtonDrag = await rect(page,'#dproTutorialRoot');
+              assert(near(beforeButtonDrag.x,afterButtonDrag.x,3) && near(beforeButtonDrag.y,afterButtonDrag.y,3),'interactive control initiated drag');
+              await context.close();
+            });
+
+            await check('MobileTouchPointerDrag', async () => {
+              const context = await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+              const page = await open(context, 'demo-guide.html?tutorial=start');
+              const before = await rect(page,'#dproTutorialRoot');
+              await page.locator('#dproTutorialDragHandle').evaluate((el) => {
+                const r=el.getBoundingClientRect(), id=91;
+                el.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:id,pointerType:'touch',button:0,clientX:r.left+20,clientY:r.top+20}));
+                el.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:id,pointerType:'touch',button:0,clientX:r.left+70,clientY:r.top+80}));
+                el.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:id,pointerType:'touch',button:0,clientX:r.left+70,clientY:r.top+80}));
+              });
+              const after = await rect(page,'#dproTutorialRoot');
+              assert(!near(before.x,after.x,3) || !near(before.y,after.y,3),'touch pointer drag did not move card');
+              await context.close();
+            });
+
+            for (const vp of [{w:1440,h:1000},{w:1024,h:900},{w:390,h:844},{w:320,h:720}]) {
+              await check(`ViewportClamp_${vp.w}x${vp.h}`, async () => {
+                const context = await browser.newContext({viewport:{width:vp.w,height:vp.h},isMobile:vp.w<=390,hasTouch:vp.w<=390});
+                const page = await open(context, 'demo-guide.html?tutorial=start');
+                const box = await rect(page,'#dproTutorialRoot'); assert(box,'card missing');
+                const m = await page.evaluate(() => ({iw:innerWidth,ih:innerHeight,sw:document.documentElement.scrollWidth}));
+                metrics.push(`${vp.w}x${vp.h}: card=${Math.round(box.x)},${Math.round(box.y)},${Math.round(box.width)}x${Math.round(box.height)} scrollWidth=${m.sw}`);
+                assert(box.x>=-1 && box.y>=-1, `card starts outside viewport ${JSON.stringify(box)}`);
+                assert(box.x+box.width<=m.iw+1 && box.y+Math.min(box.height,m.ih)<=m.ih+1, `card outside viewport ${JSON.stringify(box)} / ${JSON.stringify(m)}`);
+                if (vp.w<=390) assert(m.sw<=m.iw, `horizontal overflow ${m.sw-m.iw}px`);
+                await context.close();
+              });
+            }
+
+            await check('HighlightIndependent', async () => {
+              const context = await browser.newContext({viewport:{width:1440,height:1000}});
+              const page = await open(context, 'demo-guide.html?tutorial=start');
+              await page.waitForTimeout(300);
+              const info = await page.evaluate(() => {
+                const h=document.querySelector('#dproTutorialHighlight');
+                const t=document.querySelector('#primaryDemoLink');
+                return {exists:!!h, hidden:h?.hidden, pe:h?getComputedStyle(h).pointerEvents:'', rootContainsTarget:document.querySelector('#dproTutorialRoot')?.contains(t), targetContainsHighlight:t?.contains(h)};
+              });
+              assert(info.exists && !info.hidden, `highlight unavailable ${JSON.stringify(info)}`);
+              assert(info.pe==='none', `highlight pointer-events=${info.pe}`);
+              assert(!info.rootContainsTarget && !info.targetContainsHighlight,'target/highlight reparented');
+              await context.close();
+            });
+
+            await check('NextBackCloseEscSkipResume', async () => {
+              const context = await browser.newContext({viewport:{width:1024,height:900}});
+              const page = await open(context, 'catalog.html?tutorial=resume', {seed:state(2,'active','catalog.html')});
+              await page.waitForFunction(()=>!document.querySelector('#dproTutorialRoot').hidden);
+              await page.locator('#dproTutorialSkip').click();
+              assert((await page.locator('#dproTutorialStepLabel').textContent()).includes('3 / 10'),'Skip failed');
+              await page.locator('#dproTutorialBack').click();
+              assert((await page.locator('#dproTutorialStepLabel').textContent()).includes('2 / 10'),'Back failed');
+              await page.fill('#catalogSearch','誕生日');
+              await page.locator('#dproTutorialNext').click();
+              assert((await page.locator('#dproTutorialStepLabel').textContent()).includes('3 / 10'),'Next failed');
+              await page.locator('#dproTutorialClose').click();
+              assert(await page.locator('#dproTutorialRoot').evaluate(el=>el.hidden),'Close failed');
+              await page.locator('#dproTutorialLaunch').click();
+              assert(!(await page.locator('#dproTutorialRoot').evaluate(el=>el.hidden)),'Resume launcher failed');
+              await page.keyboard.press('Escape');
+              assert(await page.locator('#dproTutorialRoot').evaluate(el=>el.hidden),'Esc failed');
+              await context.close();
+            });
+
+            await check('AppDialogEscPrecedence', async () => {
+              const context = await browser.newContext({viewport:{width:1024,height:900}});
+              const page = await open(context, 'catalog.html?tutorial=resume', {seed:state(4,'active','catalog.html')});
+              const dialog = page.locator('dialog#productDialog, dialog').first();
+              await dialog.waitFor({state:'attached',timeout:10000});
+              await dialog.evaluate(el => { if (!el.open) el.showModal(); });
+              await page.keyboard.press('Escape');
+              assert(!(await page.locator('#dproTutorialRoot').evaluate(el=>el.hidden)),'Tutorial consumed Esc while app dialog owned it');
+              await context.close();
+            });
+
+            await check('CrossPageResumeDesignedRoutes', async () => {
+              const routes = [
+                [1,'demo-guide.html'],[2,'catalog.html'],[3,'catalog.html'],[4,'catalog.html'],
+                [5,'index.html'],[6,'index.html'],[7,'index.html'],[8,'member.html'],
+                [9,'member.html'],[9,'owner.html?demo=1'],[10,'owner.html?demo=1'],[10,'system-check.html?demo=1']
+              ];
+              for (const [step,route] of routes) {
+                const context = await browser.newContext({viewport:{width:1024,height:900}});
+                const clean=route.split('?')[0];
+                const page = await open(context, `${route}${route.includes('?')?'&':'?'}tutorial=resume`, {seed:state(step,'active',clean)});
+                await page.waitForFunction(()=>!document.querySelector('#dproTutorialRoot').hidden);
+                const label=await page.locator('#dproTutorialStepLabel').textContent();
+                assert(label.includes(`${step} / 10`), `resume ${route} => ${label}`);
+                await context.close();
+              }
+            });
+
+            await check('Replay', async () => {
+              const context = await browser.newContext({viewport:{width:1024,height:900}});
+              const page = await open(context, 'system-check.html?demo=1&tutorial=resume', {seed:state(10,'complete','system-check.html')});
+              await page.waitForFunction(()=>document.querySelector('#dproTutorialNext')?.textContent?.includes('Replay'));
+              await Promise.all([
+                page.waitForURL(/demo-guide\.html/, {timeout:15000}),
+                page.locator('#dproTutorialNext').click()
+              ]);
+              await page.waitForSelector('#dproTutorialRoot');
+              await page.waitForFunction(()=>!document.querySelector('#dproTutorialRoot').hidden);
+              assert((await page.locator('#dproTutorialStepLabel').textContent()).includes('1 / 10'),'Replay did not restart step1');
+              await context.close();
+            });
+
+            await check('KeyboardFocusAndRecovery', async () => {
+              const context = await browser.newContext({viewport:{width:1024,height:900}});
+              const page = await open(context, 'demo-guide.html?tutorial=start');
+              await page.waitForFunction(()=>document.activeElement?.id==='dproTutorialHeading');
+              const focusCss = await page.locator('#dproTutorialNext').evaluate(el => {
+                el.focus(); const s=getComputedStyle(el); return {outlineStyle:s.outlineStyle,outlineWidth:s.outlineWidth,boxShadow:s.boxShadow};
+              });
+              assert(focusCss.outlineStyle!=='none' || focusCss.outlineWidth!=='0px' || focusCss.boxShadow!=='none', `focus not visible ${JSON.stringify(focusCss)}`);
+              await page.keyboard.press('Escape');
+              const active = await page.evaluate(()=>({id:document.activeElement?.id||'',tag:document.activeElement?.tagName||''}));
+              assert(active.tag || active.id,'focus recovery lost');
+              await context.close();
+            });
+
+            await check('InteractiveControlsNoDragContract', async () => {
+              const text = await (await fetch(`${BASE}/tutorial.js?qa=${Date.now()}`)).text();
+              assert(!/\.addEventListener\(["']pointerdown["'][\s\S]{0,100}(button|a|input|select|textarea)/i.test(text),'pointerdown bound to interactive control');
+              assert(/dproTutorialDragHandle["']\)\.addEventListener\(["']pointerdown/.test(text),'dedicated handle pointerdown missing');
+            });
+
+            await check('BusinessMutation0', async () => {
+              assert(mutationRequests.length===0, `business mutation requests: ${mutationRequests.join(' | ')}`);
+            });
+
+            await check('TutorialConsoleAndPageError0', async () => {
+              assert(tutorialErrors.length===0, tutorialErrors.join(' | '));
+            });
+
+          } finally {
+            await browser.close();
+          }
+
+          const lines = [];
+          lines.push('DPRO FLOWER TUTORIAL R3 LIVE QA REPORT');
+          lines.push(`Generated: ${new Date().toISOString()}`);
+          lines.push(`Head: ${process.env.GITHUB_SHA || ''}`);
+          lines.push(`Base URL: ${BASE}`);
+          lines.push('');
+          for (const r of results) lines.push(`[${r.ok?'PASS':'FAIL'}] ${r.name}${r.detail?`\n${r.detail}`:''}`);
+          lines.push('');
+          lines.push(`Business mutation requests: ${mutationRequests.length}`);
+          for (const x of mutationRequests) lines.push(`  ${x}`);
+          lines.push(`Session/auth side effects observed (not business mutation): ${sessionRequests.length}`);
+          for (const x of [...new Set(sessionRequests)]) lines.push(`  ${x}`);
+          lines.push(`Tutorial-attributable console/page errors: ${tutorialErrors.length}`);
+          lines.push('Viewport metrics:');
+          for (const x of metrics) lines.push(`  ${x}`);
+          const failed=results.filter(r=>!r.ok);
+          lines.push('');
+          lines.push(`RESULT: ${failed.length===0?'PASS':'FAIL'} (${results.length-failed.length}/${results.length})`);
+          fs.writeFileSync('FLOWER_TUTORIAL_R3_QA_REPORT.txt', lines.join('\n')+'\n');
+          console.log(lines.join('\n'));
+          if (failed.length) process.exit(1);
+          NODE
+          node r3-qa.mjs
+
+      - name: Upload R3 QA report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FLOWER_TUTORIAL_R3_QA_REPORT
+          path: FLOWER_TUTORIAL_R3_QA_REPORT.txt
+          if-no-files-found: warn
