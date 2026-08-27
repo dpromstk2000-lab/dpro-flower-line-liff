@@ -8,7 +8,7 @@
   const SAFE_GAP = 8;
   const TARGET_GAP = 12;
   const TARGET_TIMEOUT_MS = 8000;
-  const TUTORIAL_FILES_VERSION = "FLOWER-TUTORIAL-R3-20260827";
+  const TUTORIAL_FILES_VERSION = "FLOWER-TUTORIAL-R3.1-20260827";
 
   const STEPS = [
     {
@@ -150,7 +150,7 @@
     mountUI();
     bindGlobalEvents();
     handleCommandFromUrl();
-    renderFromState();
+    renderFromState(true);
   }
 
   function safeParseState() {
