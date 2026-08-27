@@ -256,7 +256,7 @@ jobs:
 
             await check('Replay', async () => {
               const context = await browser.newContext({viewport:{width:1024,height:900}});
-              const page = await open(context, 'system-check.html?demo=1&tutorial=resume', {seed:state(10,'complete','system-check.html')});
+              const page = await open(context, 'system-check.html?demo=1', {seed:state(10,'complete','system-check.html')});
               await page.waitForFunction(()=>document.querySelector('#dproTutorialNext')?.textContent?.includes('Replay'));
               await Promise.all([
                 page.waitForURL(/demo-guide\.html/, {timeout:15000}),
