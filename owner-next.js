@@ -428,7 +428,7 @@ document.addEventListener("DOMContentLoaded", () => {
           <div class="owner-order-actions">
             <div class="field">
               <label for="order-status-${DPRO.escape(order.id)}">注文状態</label>
-              <select id="order-status-${DPRO.escape(order.id)}" class="owner-order-status" data-order-id="${DPRO.escape(order.id)}">
+              <select id="order-status-${DPRO.escape(order.id)}" class="owner-order-status" data-order-id="${DPRO.escape(order.id)}" data-current-status="${DPRO.escape(order.status)}">
                 ${orderStatusOptions(order.status)}
               </select>
             </div>
@@ -447,6 +447,8 @@ document.addEventListener("DOMContentLoaded", () => {
   async function saveOrderStatus(button) {
     const orderId = button.dataset.orderId;
     const select = DPRO.qs(`.owner-order-status[data-order-id="${cssEscape(orderId)}"]`);
+    const nextStatus = select?.value || "";
+    if (["delivered", "handed_over", "cancelled"].includes(nextStatus) && !confirm(`注文状態を「${nextStatus}」へ変更しますか？`)) { if (select?.dataset.currentStatus) select.value = select.dataset.currentStatus; return; }
     DPRO.setButtonBusy(button, true, "保存中…");
 
     try {
@@ -534,7 +536,7 @@ document.addEventListener("DOMContentLoaded", () => {
         ${item.flower_preferences || item.preferred_flowers ? `<div class="owner-order-note">${DPRO.escape(item.preferred_flowers || item.flower_preferences)}</div>` : ""}
         ${item.avoid_flowers ? `<div class="owner-order-note">避けたい花：${DPRO.escape(item.avoid_flowers)}</div>` : ""}
         <div class="owner-task-actions">
-          <select class="owner-production-status" data-task-id="${DPRO.escape(task.id)}">${productionStatusOptions(task.detail_status)}</select>
+          <select class="owner-production-status" data-task-id="${DPRO.escape(task.id)}" data-current-status="${DPRO.escape(task.detail_status)}">${productionStatusOptions(task.detail_status)}</select>
           <button type="button" class="btn btn-primary btn-small owner-production-save" data-task-id="${DPRO.escape(task.id)}" data-version="${Number(task.version_number || 1)}">工程を保存</button>
         </div>
       </article>
@@ -544,6 +546,8 @@ document.addEventListener("DOMContentLoaded", () => {
   async function saveProductionStatus(button) {
     const taskId = button.dataset.taskId;
     const select = DPRO.qs(`.owner-production-status[data-task-id="${cssEscape(taskId)}"]`);
+    const nextStatus = select?.value || "";
+    if (["completed", "cancelled"].includes(nextStatus) && !confirm(`制作状態を「${nextStatus}」へ変更しますか？`)) { if (select?.dataset.currentStatus) select.value = select.dataset.currentStatus; return; }
     DPRO.setButtonBusy(button, true, "保存中…");
 
     try {
@@ -678,7 +682,7 @@ document.addEventListener("DOMContentLoaded", () => {
             ${recipient.delivery_note ? `<div class="owner-order-note">${DPRO.escape(recipient.delivery_note)}</div>` : ""}
           </div>
           <div class="owner-task-actions">
-            <select class="owner-delivery-status" data-task-id="${DPRO.escape(task.id)}">${deliveryStatusOptions(task.detail_status)}</select>
+            <select class="owner-delivery-status" data-task-id="${DPRO.escape(task.id)}" data-current-status="${DPRO.escape(task.detail_status)}">${deliveryStatusOptions(task.detail_status)}</select>
             <button type="button" class="btn btn-primary btn-small owner-delivery-save" data-task-id="${DPRO.escape(task.id)}" data-version="${Number(task.version_number || 1)}">工程を保存</button>
           </div>
         </article>
@@ -693,6 +697,8 @@ document.addEventListener("DOMContentLoaded", () => {
   async function saveDeliveryStatus(button) {
     const taskId = button.dataset.taskId;
     const select = DPRO.qs(`.owner-delivery-status[data-task-id="${cssEscape(taskId)}"]`);
+    const nextStatus = select?.value || "";
+    if (["delivered", "cancelled"].includes(nextStatus) && !confirm(`配達状態を「${nextStatus}」へ変更しますか？`)) { if (select?.dataset.currentStatus) select.value = select.dataset.currentStatus; return; }
     DPRO.setButtonBusy(button, true, "保存中…");
 
     try {
