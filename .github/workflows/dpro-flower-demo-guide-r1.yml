@@ -1,0 +1,76 @@
+name: DPRO FLOWER R1 public guide
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dpro-flower-demo-guide-r1.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: dpro-flower-demo-guide-r1.yml
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Patch FLOWER only and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import subprocess,re,json
+          from urllib.request import urlopen,Request
+          ROOT='https://dpromstk2000-lab.github.io/dpro-flower-line-liff/'
+          DEMO=ROOT+'owner-demo.html'
+          VIEWS=[('dashboard','オーナーPC管理'),('calendar','業務カレンダー'),('catalog','写真付き商品カタログ（見本）'),('reception','電話・店頭・相談受付'),('orders','注文管理'),('production','制作管理'),('pickup','店頭受取'),('delivery','配達管理'),('products','商品・写真管理'),('customers','顧客・記念日'),('capacity','制作受付上限'),('settings','店舗設定'),('staff','スタッフ作業・iPad'),('member','お客様マイページ'),('system','SYSTEM CHECK'),('guide','操作ガイド')]
+          NOTICE='管理コード1234。架空データ専用の模擬操作です。商品画像は見本・端末内プレビュー。本番API・LINE送信には接続せず、再読み込み・ログアウトで初期化されます。役割別の実認証や本番全機能を再現するものではありません。'
+          def guard(path,sha):
+              assert subprocess.check_output(['git','hash-object',path],text=True).strip()==sha, 'Target source changed; stop: '+path
+          def one(s,a,b):
+              assert s.count(a)==1,(a[:100],s.count(a))
+              return s.replace(a,b)
+          def verify_demo():
+              with urlopen(Request(DEMO+'?v=flower-r1',headers={'Cache-Control':'no-cache'}),timeout=30) as r:
+                  assert r.status==200
+                  s=r.read().decode()
+              assert 'DPRO FLOWER' in s and "connect-src 'none'" in s and '1234' in s
+              for k,_ in VIEWS: assert re.search(r'\b'+k+r':',s),k
+              print('PASS public isolated DEMO HTML and 16 route keys')
+          p=Path('demo-guide.html');guard(str(p),'a2a5048b98626a892e7e11d05438615f69dd9103');s=p.read_text();a=s.index('const CONFIG = ')+len('const CONFIG = ');b=s.index('};',a)+1;c=json.loads(s[a:b]);verify_demo()
+          c['heroCopy']='商品カタログ見本、相談受付、制作・受取・配達、オーナー管理まで、架空データの独立操作DEMOで確認できます。'
+          c['primaryDemoUrl']=DEMO+'?screen=catalog';c['notice']=NOTICE
+          c['screenIntro']='体験したい業務を選んでください。各入口は独立した模擬操作DEMOです。'
+          c['journeyIntro']='商品選択から注文・制作・受取・配達までの流れを体験できます。別タブや再読み込みではデータが初期化されます。'
+          c['quickInfo'][1]['text']='全画面：管理コード1234／メール登録不要';c['quickInfo'][2]['text']='16業務画面／架空データ専用'
+          for x,k in zip(c['screens'],['catalog','reception','reception','staff','dashboard']):
+              x['url']=DEMO+'?screen='+k;x['note']='管理コード1234。架空データの模擬操作です。写真は見本です。'
+              x['description']=x['title']+'の模擬操作を体験できます。'
+          # Preserve one entry per screen; add distinct remaining routes.
+          c['screens']=[x for i,x in enumerate(c['screens']) if i!=2]
+          for k,t in VIEWS:
+              if k in ['catalog','reception','staff','dashboard']:continue
+              c['screens'].append({'step':f"{len(c['screens'])+1:02} / OPERATION DEMO",'title':t,'description':t+'の操作体験。','tags':['架空データ','操作DEMO'],'note':'管理コード1234。本番APIへの通信なし。','url':DEMO+'?screen='+k,'cta':'体験する','officialUrl':c['officialUrl']})
+          for i,x in enumerate(c['screens'],1):x['step']=f'{i:02} / OPERATION DEMO'
+          s=s[:a]+json.dumps(c,ensure_ascii=False,indent=2)+s[b:]
+          # Old tutorial launcher targets legacy interactive routes; retain manual separately, not on public guide.
+          s=re.sub(r'<link[^>]+data-dpro-tutorial="flower"[^>]*>','',s)
+          s=re.sub(r'<script src="tutorial\.js[^"]*"></script>','',s)
+          assert len(c['screens'])==16 and len({x['url'] for x in c['screens']})==16
+          p.write_text(s)
+          print('PASS guide config / 16 isolated entries')
+
+          PYCODE
+          git diff --check
+          git status --short
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- demo-guide.html
+          git diff --cached --quiet && exit 0
+          git commit -m "FLOWER R1: public guide isolated DEMO links"
+          git push origin HEAD:main
