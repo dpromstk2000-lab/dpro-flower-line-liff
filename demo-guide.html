@@ -46,7 +46,7 @@ a{color:inherit}.page{width:min(1140px,calc(100% - 24px));margin:0 auto;padding:
 @media(max-width:760px){.hero{padding:25px 20px}.demo-info,.grid,.flow-grid{grid-template-columns:1fr}}
 @media(max-width:420px){.page{width:min(100% - 16px,1140px)}.card-actions{grid-template-columns:1fr}}
 </style>
-<link rel="stylesheet" href="tutorial.css?v=FLOWER-TUTORIAL-R3.1-20260827" data-dpro-tutorial="flower">
+
 </head>
 <body>
 <main class="page">
@@ -93,12 +93,12 @@ a{color:inherit}.page{width:min(1140px,calc(100% - 24px));margin:0 auto;padding:
 const CONFIG = {
   "systemName": "DPRO フラワーショップ",
   "pageTitle": "DPRO フラワーショップ｜公開操作デモ・画面一覧",
-  "heroCopy": "写真付きカタログ・オーダーメイド相談から、電話・店頭受付、制作、店頭受取・配達、オーナーの商品・注文管理まで。一つの注文情報でつながる流れを実画面で確認できます。",
+  "heroCopy": "商品カタログ見本、相談受付、制作・受取・配達、オーナー管理まで、架空データの独立操作DEMOで確認できます。",
   "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html",
-  "primaryDemoUrl": "catalog.html",
-  "notice": "公開デモでは実在する氏名、電話番号、住所、届け先、メッセージ、参考写真などを入力・アップロードせず、必ず架空情報だけで操作してください。",
-  "screenIntro": "まず01の写真付き商品カタログを確認し、注文・相談、電話/店頭受付、現場制作・受取/配達、オーナー管理へ進んでください。",
-  "journeyIntro": "お客様が選ぶところから、店舗受付、制作・引渡し、管理までを順に確認すると、注文情報が一つにつながる価値を確認できます。",
+  "primaryDemoUrl": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=catalog",
+  "notice": "管理コード1234。架空データ専用の模擬操作です。商品画像は見本・端末内プレビュー。本番API・LINE送信には接続せず、再読み込み・ログアウトで初期化されます。役割別の実認証や本番全機能を再現するものではありません。",
+  "screenIntro": "体験したい業務を選んでください。各入口は独立した模擬操作DEMOです。",
+  "journeyIntro": "商品選択から注文・制作・受取・配達までの流れを体験できます。別タブや再読み込みではデータが初期化されます。",
   "adminCode": "1234",
   "quickInfo": [
     {
@@ -107,82 +107,224 @@ const CONFIG = {
     },
     {
       "label": "ADMIN CODE",
-      "text": "電話・店頭受付／スタッフ／オーナー：1234"
+      "text": "全画面：管理コード1234／メール登録不要"
     },
     {
       "label": "SCREEN STRUCTURE",
-      "text": "5実画面で5業務ステップを確認"
+      "text": "16業務画面／架空データ専用"
     }
   ],
   "screens": [
     {
-      "step": "01 / PHOTO CATALOG",
+      "step": "01 / OPERATION DEMO",
       "title": "写真付き商品カタログ",
-      "description": "花束・アレンジ・開店祝い・お供えなどを、写真、用途、説明から探し、商品詳細やオーダーメイド相談へ進みます。",
+      "description": "写真付き商品カタログの模擬操作を体験できます。",
       "tags": [
         "商品写真",
         "用途検索",
         "オーダーメイド"
       ],
-      "note": "最重要体験。現行の写真カタログをDEMO01として維持します。",
-      "url": "catalog.html",
+      "note": "管理コード1234。架空データの模擬操作です。写真は見本です。",
+      "url": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=catalog",
       "cta": "写真カタログを開く",
       "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
     },
     {
-      "step": "02 / CUSTOMER ORDER",
+      "step": "02 / OPERATION DEMO",
       "title": "お客様注文／オーダーメイド相談",
-      "description": "写真の商品をそのまま注文する方法と、用途・予算・色・雰囲気から制作を相談する方法を同じ注文画面で確認します。",
+      "description": "お客様注文／オーダーメイド相談の模擬操作を体験できます。",
       "tags": [
         "カタログ注文",
         "相談注文",
         "受取・配達"
       ],
-      "note": "オーダーメイド入力位置から開きます。実在する届け先やメッセージは入力しないでください。",
-      "url": "index.html?mode=custom#orderForm",
+      "note": "管理コード1234。架空データの模擬操作です。写真は見本です。",
+      "url": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=reception",
       "cta": "注文・相談画面を開く",
       "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
     },
     {
-      "step": "03 / PHONE & COUNTER",
-      "title": "電話・店頭注文受付",
-      "description": "顧客検索、最近の注文、写真付き商品、オーダーメイド、登録済み届け先を使い、電話・店頭注文を一画面で登録します。",
-      "tags": [
-        "電話受付",
-        "店頭受付",
-        "前回注文・顧客検索"
-      ],
-      "note": "デモ管理コード1234。公開デモでは架空顧客だけを使用してください。",
-      "url": "counter.html?demo=1",
-      "cta": "電話・店頭受付を開く",
-      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
-    },
-    {
-      "step": "04 / FIELD WORK",
+      "step": "03 / OPERATION DEMO",
       "title": "制作・店頭受取・配達",
-      "description": "制作開始、完成写真、最終確認、店頭引渡し、梱包・積込・出発・到着・配達完了までを現場スタッフ画面で確認します。",
+      "description": "制作・店頭受取・配達の模擬操作を体験できます。",
       "tags": [
         "制作工程",
         "完成写真",
         "受取・配達"
       ],
-      "note": "デモ管理コード1234。写真はデモ用画像のみを使用してください。",
-      "url": "staff.html?demo=1",
+      "note": "管理コード1234。架空データの模擬操作です。写真は見本です。",
+      "url": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=staff",
       "cta": "スタッフ作業を開く",
       "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
     },
     {
-      "step": "05 / OWNER",
+      "step": "04 / OPERATION DEMO",
       "title": "オーナーPC／商品・注文管理",
-      "description": "今日の注文、注文一覧、制作ボード、店頭受取、配達、商品カタログ、顧客、制作受付上限を一元管理します。",
+      "description": "オーナーPC／商品・注文管理の模擬操作を体験できます。",
       "tags": [
         "注文管理",
         "商品管理",
         "顧客・制作上限"
       ],
-      "note": "デモ管理コード1234。サイドメニューから商品・注文・制作・配達を切り替えて確認します。",
-      "url": "owner.html?demo=1",
+      "note": "管理コード1234。架空データの模擬操作です。写真は見本です。",
+      "url": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=dashboard",
       "cta": "オーナー管理を開く",
+      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
+    },
+    {
+      "step": "05 / OPERATION DEMO",
+      "title": "業務カレンダー",
+      "description": "業務カレンダーの操作体験。",
+      "tags": [
+        "架空データ",
+        "操作DEMO"
+      ],
+      "note": "管理コード1234。本番APIへの通信なし。",
+      "url": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=calendar",
+      "cta": "体験する",
+      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
+    },
+    {
+      "step": "06 / OPERATION DEMO",
+      "title": "注文管理",
+      "description": "注文管理の操作体験。",
+      "tags": [
+        "架空データ",
+        "操作DEMO"
+      ],
+      "note": "管理コード1234。本番APIへの通信なし。",
+      "url": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=orders",
+      "cta": "体験する",
+      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
+    },
+    {
+      "step": "07 / OPERATION DEMO",
+      "title": "制作管理",
+      "description": "制作管理の操作体験。",
+      "tags": [
+        "架空データ",
+        "操作DEMO"
+      ],
+      "note": "管理コード1234。本番APIへの通信なし。",
+      "url": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=production",
+      "cta": "体験する",
+      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
+    },
+    {
+      "step": "08 / OPERATION DEMO",
+      "title": "店頭受取",
+      "description": "店頭受取の操作体験。",
+      "tags": [
+        "架空データ",
+        "操作DEMO"
+      ],
+      "note": "管理コード1234。本番APIへの通信なし。",
+      "url": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=pickup",
+      "cta": "体験する",
+      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
+    },
+    {
+      "step": "09 / OPERATION DEMO",
+      "title": "配達管理",
+      "description": "配達管理の操作体験。",
+      "tags": [
+        "架空データ",
+        "操作DEMO"
+      ],
+      "note": "管理コード1234。本番APIへの通信なし。",
+      "url": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=delivery",
+      "cta": "体験する",
+      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
+    },
+    {
+      "step": "10 / OPERATION DEMO",
+      "title": "商品・写真管理",
+      "description": "商品・写真管理の操作体験。",
+      "tags": [
+        "架空データ",
+        "操作DEMO"
+      ],
+      "note": "管理コード1234。本番APIへの通信なし。",
+      "url": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=products",
+      "cta": "体験する",
+      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
+    },
+    {
+      "step": "11 / OPERATION DEMO",
+      "title": "顧客・記念日",
+      "description": "顧客・記念日の操作体験。",
+      "tags": [
+        "架空データ",
+        "操作DEMO"
+      ],
+      "note": "管理コード1234。本番APIへの通信なし。",
+      "url": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=customers",
+      "cta": "体験する",
+      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
+    },
+    {
+      "step": "12 / OPERATION DEMO",
+      "title": "制作受付上限",
+      "description": "制作受付上限の操作体験。",
+      "tags": [
+        "架空データ",
+        "操作DEMO"
+      ],
+      "note": "管理コード1234。本番APIへの通信なし。",
+      "url": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=capacity",
+      "cta": "体験する",
+      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
+    },
+    {
+      "step": "13 / OPERATION DEMO",
+      "title": "店舗設定",
+      "description": "店舗設定の操作体験。",
+      "tags": [
+        "架空データ",
+        "操作DEMO"
+      ],
+      "note": "管理コード1234。本番APIへの通信なし。",
+      "url": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=settings",
+      "cta": "体験する",
+      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
+    },
+    {
+      "step": "14 / OPERATION DEMO",
+      "title": "お客様マイページ",
+      "description": "お客様マイページの操作体験。",
+      "tags": [
+        "架空データ",
+        "操作DEMO"
+      ],
+      "note": "管理コード1234。本番APIへの通信なし。",
+      "url": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=member",
+      "cta": "体験する",
+      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
+    },
+    {
+      "step": "15 / OPERATION DEMO",
+      "title": "SYSTEM CHECK",
+      "description": "SYSTEM CHECKの操作体験。",
+      "tags": [
+        "架空データ",
+        "操作DEMO"
+      ],
+      "note": "管理コード1234。本番APIへの通信なし。",
+      "url": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=system",
+      "cta": "体験する",
+      "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
+    },
+    {
+      "step": "16 / OPERATION DEMO",
+      "title": "操作ガイド",
+      "description": "操作ガイドの操作体験。",
+      "tags": [
+        "架空データ",
+        "操作DEMO"
+      ],
+      "note": "管理コード1234。本番APIへの通信なし。",
+      "url": "https://dpromstk2000-lab.github.io/dpro-flower-line-liff/owner-demo.html?screen=guide",
+      "cta": "体験する",
       "officialUrl": "https://dpromstk2000-lab.github.io/dpro-line-systems-site/lp-flower.html"
     }
   ],
@@ -246,6 +388,6 @@ document.getElementById("flowGrid").innerHTML = CONFIG.journey.map(x => `
   </div>
 `).join("");
 </script>
-<script src="tutorial.js?v=FLOWER-TUTORIAL-R3.1-20260827"></script>
+
 </body>
 </html>
