@@ -8,6 +8,7 @@
   <title>オーナー管理｜DPRO フラワーショップ</title>
   <link rel="stylesheet" href="common.css?v=FLOWER-15">
   <link rel="stylesheet" href="owner-next.css?v=FLOWER-NEXT-6">
+  <link rel="stylesheet" href="flower-r1.css?v=R1">
 </head>
 <body class="owner-next-body">
   <header class="topbar owner-public-topbar">
@@ -51,6 +52,7 @@
 
         <nav class="owner-side-nav">
           <button type="button" class="owner-nav-button active" data-panel="dashboard"><span class="owner-nav-icon">🏠</span><span>今日の状況</span></button>
+          <button type="button" class="owner-nav-button" data-panel="calendar"><span class="owner-nav-icon">暦</span><span>業務カレンダー</span></button>
           <button type="button" class="owner-nav-button" data-panel="orders"><span class="owner-nav-icon">🧾</span><span>注文管理</span><span id="navOrderBadge" class="owner-nav-badge hidden">0</span></button>
           <button type="button" class="owner-nav-button" data-panel="production"><span class="owner-nav-icon">💐</span><span>制作管理</span><span id="navProductionBadge" class="owner-nav-badge hidden">0</span></button>
           <button type="button" class="owner-nav-button" data-panel="pickup"><span class="owner-nav-icon">🛍️</span><span>店頭受取</span></button>
@@ -58,6 +60,7 @@
           <button type="button" class="owner-nav-button" data-panel="products"><span class="owner-nav-icon">🌷</span><span>商品カタログ</span></button>
           <button type="button" class="owner-nav-button" data-panel="customers"><span class="owner-nav-icon">👥</span><span>顧客管理</span></button>
           <button type="button" class="owner-nav-button" data-panel="capacity"><span class="owner-nav-icon">📊</span><span>制作受付上限</span></button>
+          <button type="button" class="owner-nav-button" data-panel="settings"><span class="owner-nav-icon">店</span><span>店舗設定・確認</span></button>
           <button type="button" class="owner-nav-button" data-panel="system"><span class="owner-nav-icon">⚙️</span><span>関連画面・検査</span></button>
         </nav>
 
@@ -70,6 +73,7 @@
         </div>
 
         <div class="owner-sidebar-foot">
+          <a class="flower-guide" href="guide-center.html" target="_blank" rel="noopener">操作ガイド</a>
           <button id="logoutButton" type="button" class="owner-sidebar-action">管理画面を閉じる</button>
           <button id="deleteSavedCodeButton" type="button" class="owner-sidebar-action danger">保存コードを削除</button>
           <div id="sidebarVersion" class="owner-sidebar-version"></div>
@@ -84,6 +88,7 @@
             <p id="panelDescription">注文・制作・受取・配達の状況を確認します。</p>
           </div>
           <div class="owner-main-actions">
+            <button id="flowerBack" type="button" class="btn btn-secondary hidden" data-open-panel="dashboard">ダッシュボードへ戻る</button>
             <span id="lastUpdatedAt" class="owner-updated-at">未更新</span>
             <button id="refreshCurrentPanel" type="button" class="btn btn-secondary">この画面を更新</button>
           </div>
@@ -98,12 +103,12 @@
           </div>
 
           <div class="owner-stat-grid">
-            <article class="owner-stat-card primary"><span>本日の注文</span><strong id="statToday">0</strong><small>希望日時が表示日の注文</small></article>
-            <article class="owner-stat-card"><span>対応中の注文</span><strong id="statOpenOrders">0</strong><small>未完了・未キャンセル</small></article>
-            <article class="owner-stat-card production"><span>制作未完了</span><strong id="statProduction">0</strong><small>制作タスク</small></article>
-            <article class="owner-stat-card delivery"><span>配達未完了</span><strong id="statDelivery">0</strong><small>配達タスク</small></article>
-            <article class="owner-stat-card warning"><span>未入金</span><strong id="statUnpaid">0</strong><small>未払い・一部入金</small></article>
-            <article class="owner-stat-card sales"><span>本日の売上目安</span><strong id="statSales">¥0</strong><small>キャンセルを除く</small></article>
+            <article role="button" tabindex="0" data-flower-stat="statToday" aria-label="表示日の注文" class="owner-stat-card primary"><span>本日の注文</span><strong id="statToday">0</strong><small>希望日時が表示日の注文</small></article>
+            <article role="button" tabindex="0" data-flower-stat="statOpenOrders" aria-label="注文管理（全状態）" class="owner-stat-card"><span>対応中の注文</span><strong id="statOpenOrders">0</strong><small>未完了・未キャンセル</small></article>
+            <article role="button" tabindex="0" data-flower-stat="statProduction" aria-label="制作管理（表示日別）" class="owner-stat-card production"><span>制作未完了</span><strong id="statProduction">0</strong><small>制作タスク</small></article>
+            <article role="button" tabindex="0" data-flower-stat="statDelivery" aria-label="配達管理（表示日別）" class="owner-stat-card delivery"><span>配達未完了</span><strong id="statDelivery">0</strong><small>配達タスク</small></article>
+            <article role="button" tabindex="0" data-flower-stat="statUnpaid" aria-label="注文管理で入金状況を確認" class="owner-stat-card warning"><span>未入金</span><strong id="statUnpaid">0</strong><small>未払い・一部入金</small></article>
+            <article role="button" tabindex="0" data-flower-stat="statSales" aria-label="表示日の注文" class="owner-stat-card sales"><span>本日の売上目安</span><strong id="statSales">¥0</strong><small>キャンセルを除く</small></article>
           </div>
 
           <section class="owner-content-card">
@@ -122,6 +127,8 @@
           </section>
         </section>
 
+        <section id="panel-calendar" class="owner-panel" data-owner-panel="calendar"><section class="owner-content-card"><h2>注文・受取・配達カレンダー</h2><p>希望日時別の注文件数（キャンセルを除く）。日付を押すとその日の注文一覧へ移動します。</p><div class="flower-cal-controls"><div class="flower-cal-group"><button type="button" id="flowerPrev">‹ 前</button><button type="button" id="flowerToday">今日</button><button type="button" id="flowerNext">次 ›</button></div><div class="flower-cal-group" id="flowerModes"><button type="button" data-flower-mode="day">日</button><button type="button" data-flower-mode="week">週</button><button type="button" data-flower-mode="month" aria-pressed="true">月</button></div></div><div id="flowerPeriod" class="flower-cal-period"></div><div id="flowerCalendar"></div><p id="flowerCalendarNote" role="status"></p><div id="flowerCalendarList" class="flower-cal-list"></div></section></section>
+        <section id="panel-settings" class="owner-panel" data-owner-panel="settings"><section class="owner-content-card"><h2>店舗基本情報・営業時間（閲覧）</h2><p>既存の公開店舗APIから取得します。店舗情報の保存・スタッフ登録は未対応です。</p><div id="flowerShopInfo" class="flower-r1-info" role="status"></div><button class="btn btn-secondary" type="button" data-open-panel="capacity">制作受付上限・特別日設定へ</button></section></section>
         <section id="panel-orders" class="owner-panel" data-owner-panel="orders">
           <div class="owner-filter-bar owner-filter-wrap">
             <div class="field"><label for="orderStatusFilter">ステータス</label>
@@ -339,6 +346,7 @@
 
   <script src="config.js?v=FLOWER-15"></script>
   <script src="common.js?v=FLOWER-15"></script>
-  <script src="owner-next.js?v=FLOWER-NEXT-6"></script>
+  <script src="flower-calendar.js?v=R1"></script>
+  <script src="owner-next.js?v=FLOWER-BRUSHUP-R1"></script>
 </body>
 </html>
