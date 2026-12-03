@@ -4,7 +4,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const PAGE_VERSION = "FLOWER-NEXT-6-OWNER-PC-20260721";
   const PANEL_META = {
     calendar: { eyebrow: "ORDER CALENDAR", title: "業務カレンダー", description: "受取・配達の希望日と注文数を確認します。" },
-    settings: { eyebrow: "SHOP SETTINGS", title: "店舗設定・確認", description: "店舗の登録情報と営業時間を確認します。" },
+    settings: { eyebrow: "SHOP SETTINGS", title: "店舗設定・確認", description: "店舗の登録情報・営業時間・スタッフを管理します。" },
     dashboard: { eyebrow: "OWNER DASHBOARD", title: "今日の状況", description: "注文・制作・受取・配達の状況を確認します。" },
     orders: { eyebrow: "ORDER MANAGEMENT", title: "注文管理", description: "LINE・電話・店頭注文を検索し、状態を更新します。" },
     production: { eyebrow: "PRODUCTION BOARD", title: "制作管理", description: "花材確認から完成写真・最終確認まで管理します。" },
@@ -205,7 +205,12 @@ document.addEventListener("DOMContentLoaded", () => {
       app.classList.remove("hidden");
 
       const requestedPanel = location.hash.replace("#", "");
-      openPanel(PANEL_META[requestedPanel] ? requestedPanel : "dashboard", {
+      const configOnly = window.FlowerOwnerConfig.canEdit(DPRO,window.DPRO_FLOWER_CONFIG);
+      if(configOnly) {
+        DPRO.qsa("[data-panel],[data-open-panel]").forEach(b=>{if((b.dataset.panel||b.dataset.openPanel)!=="settings"){b.disabled=true;b.title="契約後に業務APIを接続します。";}});
+        DPRO.qs(".owner-sidebar-quick").hidden=true;
+      }
+      openPanel(configOnly ? "settings" : (PANEL_META[requestedPanel] ? requestedPanel : "dashboard"), {
         updateHash: false,
       });
     } catch (error) {
@@ -217,6 +222,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function logout() {
     state.authenticated = false;
+    window.FlowerOwnerConfig.clear(DPRO.qs("#flowerShopInfo"));
     closeSidebar();
     app.classList.add("hidden");
     lock.classList.remove("hidden");
@@ -246,8 +252,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function openPanel(panel, options = {}) {
     if (!PANEL_META[panel]) panel = "dashboard";
+    const configOnly=window.FlowerOwnerConfig.canEdit(DPRO,window.DPRO_FLOWER_CONFIG);
+    if(configOnly)panel="settings";
     state.activePanel = panel;
-    DPRO.qs("#flowerBack").classList.toggle("hidden",panel === "dashboard");
+    DPRO.qs("#flowerBack").classList.toggle("hidden",configOnly || panel === "dashboard");
 
     DPRO.qsa("[data-owner-panel]").forEach(section => {
       section.classList.toggle("active", section.dataset.ownerPanel === panel);
@@ -313,7 +321,7 @@ document.addEventListener("DOMContentLoaded", () => {
     Q('#flowerCalendar').replaceChildren();Q('#flowerCalendarList').replaceChildren();Q('#flowerCalendarNote').textContent='読み込み中…';
     try{const data=await DPRO.api('/api/admin/orders?'+new URLSearchParams({from,to,limit:'500'}),{admin:true});if(seq!==state.flowerSeq)return;let rows=data.orders||[];const go=d=>{Q('#orderStatusFilter').value='';Q('#orderQuery').value='';Q('#orderFrom').value=Q('#orderTo').value=d;openPanel('orders',{force:true})};FlowerCalendar.render(Q('#flowerCalendar'),anchor,mode,rows,go);Q('#flowerCalendarNote').textContent=rows.length>=500?'取得上限500件に達しました。正確な件数は週・日表示で確認してください。':rows.filter(o=>o.status!=='cancelled').length+'件（キャンセル除く）';rows.filter(o=>o.requested_at&&o.status!=='cancelled').forEach(o=>{let b=document.createElement('button');b.type='button';b.textContent=DPRO.dateTime(o.requested_at)+' ／ '+(o.order_number||'')+' ／ '+DPRO.fulfillmentLabel(o.fulfillment_type);b.onclick=()=>go(FlowerCalendar.jst(o.requested_at));Q('#flowerCalendarList').append(b)})}catch(e){if(seq===state.flowerSeq){Q('#flowerCalendarNote').textContent='取得できませんでした。再更新してください。';throw e}}
   }
-  async function loadFlowerSettings(){let box=DPRO.qs('#flowerShopInfo');box.textContent='取得中…';try{const d=await DPRO.api('/api/public/shop?'+new URLSearchParams({shop_code:window.DPRO_FLOWER_CONFIG.SHOP_CODE}));let s=d.shop||{},t=d.settings||{},days=['日','月','火','水','木','金','土'];box.textContent=[`店舗名：${s.shop_name||'未設定'}`,`電話：${s.phone||'未設定'}`,`所在地：${s.address||'未設定'}`,`時間帯：${s.timezone||'未設定'}`,`受付間隔：${t.default_slot_minutes??'未設定'}分`,`店頭受取：${t.pickup_enabled===true?'有効':t.pickup_enabled===false?'停止':'未確認'}`,`配達：${t.delivery_enabled===true?'有効':t.delivery_enabled===false?'停止':'未確認'}`,...(d.business_hours||[]).map(h=>`${days[h.weekday]||h.weekday}：${h.is_closed?'定休':String(h.open_time||'').slice(0,5)+' ～ '+String(h.close_time||'').slice(0,5)}`)].join('\n')}catch(e){box.textContent='店舗情報を取得できません。';throw e}}
+  async function loadFlowerSettings(){let box=DPRO.qs('#flowerShopInfo');if(window.FlowerOwnerConfig.canEdit(DPRO,window.DPRO_FLOWER_CONFIG)){DPRO.qs('#flowerConfigMode').textContent='契約前設定専用：店舗設定のみ接続。注文・制作等の本番業務APIは未接続です。';return window.FlowerOwnerConfig.render(box,DPRO,window.DPRO_FLOWER_CONFIG);}box.textContent='取得中…';try{const d=await DPRO.api('/api/public/shop?'+new URLSearchParams({shop_code:window.DPRO_FLOWER_CONFIG.SHOP_CODE}));let s=d.shop||{},t=d.settings||{},days=['日','月','火','水','木','金','土'];box.textContent=[`店舗名：${s.shop_name||'未設定'}`,`電話：${s.phone||'未設定'}`,`所在地：${s.address||'未設定'}`,`時間帯：${s.timezone||'未設定'}`,`受付間隔：${t.default_slot_minutes??'未設定'}分`,`店頭受取：${t.pickup_enabled===true?'有効':t.pickup_enabled===false?'停止':'未確認'}`,`配達：${t.delivery_enabled===true?'有効':t.delivery_enabled===false?'停止':'未確認'}`,...(d.business_hours||[]).map(h=>`${days[h.weekday]||h.weekday}：${h.is_closed?'定休':String(h.open_time||'').slice(0,5)+' ～ '+String(h.close_time||'').slice(0,5)}`)].join('\n')}catch(e){box.textContent='店舗情報を取得できません。';throw e}}
 
   function updateTimestamp() {
     const now = new Intl.DateTimeFormat("ja-JP", {

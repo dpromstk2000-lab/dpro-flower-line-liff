@@ -128,7 +128,7 @@
         </section>
 
         <section id="panel-calendar" class="owner-panel" data-owner-panel="calendar"><section class="owner-content-card"><h2>注文・受取・配達カレンダー</h2><p>希望日時別の注文件数（キャンセルを除く）。日付を押すとその日の注文一覧へ移動します。</p><div class="flower-cal-controls"><div class="flower-cal-group"><button type="button" id="flowerPrev">‹ 前</button><button type="button" id="flowerToday">今日</button><button type="button" id="flowerNext">次 ›</button></div><div class="flower-cal-group" id="flowerModes"><button type="button" data-flower-mode="day">日</button><button type="button" data-flower-mode="week">週</button><button type="button" data-flower-mode="month" aria-pressed="true">月</button></div></div><div id="flowerPeriod" class="flower-cal-period"></div><div id="flowerCalendar"></div><p id="flowerCalendarNote" role="status"></p><div id="flowerCalendarList" class="flower-cal-list"></div></section></section>
-        <section id="panel-settings" class="owner-panel" data-owner-panel="settings"><section class="owner-content-card"><h2>店舗基本情報・営業時間（閲覧）</h2><p>既存の公開店舗APIから取得します。店舗情報の保存・スタッフ登録は未対応です。</p><div id="flowerShopInfo" class="flower-r1-info" role="status"></div><button class="btn btn-secondary" type="button" data-open-panel="capacity">制作受付上限・特別日設定へ</button></section></section>
+        <section id="panel-settings" class="owner-panel" data-owner-panel="settings"><section class="owner-content-card"><h2>店舗基本情報・営業時間・スタッフ</h2><p id="flowerConfigMode">DEMOの店舗設定は閲覧専用です。本番設定は認証済みオーナー専用です。</p><div id="flowerShopInfo" class="flower-r1-info" role="status"></div><button class="btn btn-secondary" type="button" data-open-panel="capacity">制作受付上限・特別日設定へ</button></section></section>
         <section id="panel-orders" class="owner-panel" data-owner-panel="orders">
           <div class="owner-filter-bar owner-filter-wrap">
             <div class="field"><label for="orderStatusFilter">ステータス</label>
@@ -347,6 +347,7 @@
   <script src="config.js?v=FLOWER-15"></script>
   <script src="common.js?v=FLOWER-15"></script>
   <script src="flower-calendar.js?v=R1"></script>
-  <script src="owner-next.js?v=FLOWER-BRUSHUP-R1"></script>
+  <script src="flower-owner-config-r13a.js?v=R13A"></script>
+  <script src="owner-next.js?v=FLOWER-R13A-CONFIG"></script>
 </body>
 </html>
