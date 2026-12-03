@@ -1,7 +1,9 @@
 document.addEventListener("DOMContentLoaded", () => {
   "use strict";
 
-  const PAGE_VERSION = "FLOWER-NEXT-6-OWNER-PC-20260721";
+  const PAGE_VERSION = "FLOWER-R13A-OWNER-CATALOG-20261204";
+  const contractMode = () => window.FlowerOwnerConfig.canEdit(DPRO,window.DPRO_FLOWER_CONFIG);
+  const contractPanels = new Set(["settings","products"]);
   const PANEL_META = {
     calendar: { eyebrow: "ORDER CALENDAR", title: "業務カレンダー", description: "受取・配達の希望日と注文数を確認します。" },
     settings: { eyebrow: "SHOP SETTINGS", title: "店舗設定・確認", description: "店舗の登録情報・営業時間・スタッフを管理します。" },
@@ -207,10 +209,12 @@ document.addEventListener("DOMContentLoaded", () => {
       const requestedPanel = location.hash.replace("#", "");
       const configOnly = window.FlowerOwnerConfig.canEdit(DPRO,window.DPRO_FLOWER_CONFIG);
       if(configOnly) {
-        DPRO.qsa("[data-panel],[data-open-panel]").forEach(b=>{if((b.dataset.panel||b.dataset.openPanel)!=="settings"){b.disabled=true;b.title="契約後に業務APIを接続します。";}});
+        DPRO.qsa("[data-panel],[data-open-panel]").forEach(b=>{if(!contractPanels.has(b.dataset.panel||b.dataset.openPanel)){b.disabled=true;b.title="契約後に業務APIを接続します。";}});
         DPRO.qs(".owner-sidebar-quick").hidden=true;
+        DPRO.qs("#topnav").hidden=true;
+        const back=DPRO.qs("#flowerBack");back.dataset.openPanel="settings";back.textContent="店舗設定へ戻る";back.disabled=false;back.title="";
       }
-      openPanel(configOnly ? "settings" : (PANEL_META[requestedPanel] ? requestedPanel : "dashboard"), {
+      openPanel(configOnly ? (contractPanels.has(requestedPanel) ? requestedPanel : "settings") : (PANEL_META[requestedPanel] ? requestedPanel : "dashboard"), {
         updateHash: false,
       });
     } catch (error) {
@@ -222,6 +226,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function logout() {
     state.authenticated = false;
+    if(contractMode()){closeProductEditor();productForm.reset();state.loaded.clear();state.products=[];state.categories=[];state.currentEditingProduct=null;for(const id of ["#productAdminGrid","#categoryList","#productPhotoList"])DPRO.qs(id).replaceChildren();}
     window.FlowerOwnerConfig.clear(DPRO.qs("#flowerShopInfo"));
     closeSidebar();
     app.classList.add("hidden");
@@ -253,9 +258,9 @@ document.addEventListener("DOMContentLoaded", () => {
   function openPanel(panel, options = {}) {
     if (!PANEL_META[panel]) panel = "dashboard";
     const configOnly=window.FlowerOwnerConfig.canEdit(DPRO,window.DPRO_FLOWER_CONFIG);
-    if(configOnly)panel="settings";
+    if(configOnly&&!contractPanels.has(panel))panel="settings";
     state.activePanel = panel;
-    DPRO.qs("#flowerBack").classList.toggle("hidden",configOnly || panel === "dashboard");
+    DPRO.qs("#flowerBack").classList.toggle("hidden",configOnly ? panel === "settings" : panel === "dashboard");
 
     DPRO.qsa("[data-owner-panel]").forEach(section => {
       section.classList.toggle("active", section.dataset.ownerPanel === panel);
@@ -280,7 +285,8 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function loadPanel(panel, force = false) {
-    if (!force && state.loaded.has(panel) && !["calendar","settings"].includes(panel)) return;
+    if(contractMode()&&(!state.authenticated||!contractPanels.has(panel)))return;
+    if (!force && state.loaded.has(panel) && !["calendar","settings"].includes(panel) && !(contractMode()&&panel==="products")) return;
 
     const loaders = {
       dashboard: loadDashboard,
@@ -321,7 +327,7 @@ document.addEventListener("DOMContentLoaded", () => {
     Q('#flowerCalendar').replaceChildren();Q('#flowerCalendarList').replaceChildren();Q('#flowerCalendarNote').textContent='読み込み中…';
     try{const data=await DPRO.api('/api/admin/orders?'+new URLSearchParams({from,to,limit:'500'}),{admin:true});if(seq!==state.flowerSeq)return;let rows=data.orders||[];const go=d=>{Q('#orderStatusFilter').value='';Q('#orderQuery').value='';Q('#orderFrom').value=Q('#orderTo').value=d;openPanel('orders',{force:true})};FlowerCalendar.render(Q('#flowerCalendar'),anchor,mode,rows,go);Q('#flowerCalendarNote').textContent=rows.length>=500?'取得上限500件に達しました。正確な件数は週・日表示で確認してください。':rows.filter(o=>o.status!=='cancelled').length+'件（キャンセル除く）';rows.filter(o=>o.requested_at&&o.status!=='cancelled').forEach(o=>{let b=document.createElement('button');b.type='button';b.textContent=DPRO.dateTime(o.requested_at)+' ／ '+(o.order_number||'')+' ／ '+DPRO.fulfillmentLabel(o.fulfillment_type);b.onclick=()=>go(FlowerCalendar.jst(o.requested_at));Q('#flowerCalendarList').append(b)})}catch(e){if(seq===state.flowerSeq){Q('#flowerCalendarNote').textContent='取得できませんでした。再更新してください。';throw e}}
   }
-  async function loadFlowerSettings(){let box=DPRO.qs('#flowerShopInfo');if(window.FlowerOwnerConfig.canEdit(DPRO,window.DPRO_FLOWER_CONFIG)){DPRO.qs('#flowerConfigMode').textContent='契約前設定専用：店舗設定のみ接続。注文・制作等の本番業務APIは未接続です。';return window.FlowerOwnerConfig.render(box,DPRO,window.DPRO_FLOWER_CONFIG);}box.textContent='取得中…';try{const d=await DPRO.api('/api/public/shop?'+new URLSearchParams({shop_code:window.DPRO_FLOWER_CONFIG.SHOP_CODE}));let s=d.shop||{},t=d.settings||{},days=['日','月','火','水','木','金','土'];box.textContent=[`店舗名：${s.shop_name||'未設定'}`,`電話：${s.phone||'未設定'}`,`所在地：${s.address||'未設定'}`,`時間帯：${s.timezone||'未設定'}`,`受付間隔：${t.default_slot_minutes??'未設定'}分`,`店頭受取：${t.pickup_enabled===true?'有効':t.pickup_enabled===false?'停止':'未確認'}`,`配達：${t.delivery_enabled===true?'有効':t.delivery_enabled===false?'停止':'未確認'}`,...(d.business_hours||[]).map(h=>`${days[h.weekday]||h.weekday}：${h.is_closed?'定休':String(h.open_time||'').slice(0,5)+' ～ '+String(h.close_time||'').slice(0,5)}`)].join('\n')}catch(e){box.textContent='店舗情報を取得できません。';throw e}}
+  async function loadFlowerSettings(){let box=DPRO.qs('#flowerShopInfo');if(window.FlowerOwnerConfig.canEdit(DPRO,window.DPRO_FLOWER_CONFIG)){DPRO.qs('#flowerConfigMode').textContent='契約前設定：店舗設定・商品管理を接続。注文・制作・配達等の本番業務APIは未接続です。';return window.FlowerOwnerConfig.render(box,DPRO,window.DPRO_FLOWER_CONFIG);}box.textContent='取得中…';try{const d=await DPRO.api('/api/public/shop?'+new URLSearchParams({shop_code:window.DPRO_FLOWER_CONFIG.SHOP_CODE}));let s=d.shop||{},t=d.settings||{},days=['日','月','火','水','木','金','土'];box.textContent=[`店舗名：${s.shop_name||'未設定'}`,`電話：${s.phone||'未設定'}`,`所在地：${s.address||'未設定'}`,`時間帯：${s.timezone||'未設定'}`,`受付間隔：${t.default_slot_minutes??'未設定'}分`,`店頭受取：${t.pickup_enabled===true?'有効':t.pickup_enabled===false?'停止':'未確認'}`,`配達：${t.delivery_enabled===true?'有効':t.delivery_enabled===false?'停止':'未確認'}`,...(d.business_hours||[]).map(h=>`${days[h.weekday]||h.weekday}：${h.is_closed?'定休':String(h.open_time||'').slice(0,5)+' ～ '+String(h.close_time||'').slice(0,5)}`)].join('\n')}catch(e){box.textContent='店舗情報を取得できません。';throw e}}
 
   function updateTimestamp() {
     const now = new Intl.DateTimeFormat("ja-JP", {
@@ -805,7 +811,7 @@ document.addEventListener("DOMContentLoaded", () => {
           </div>
           <div class="owner-product-actions">
             <button type="button" class="btn btn-primary btn-small owner-edit-product" data-product-id="${DPRO.escape(product.id)}">編集・写真</button>
-            <a class="btn btn-secondary btn-small" href="catalog.html?product=${encodeURIComponent(product.public_slug || "")}" target="_blank" rel="noopener">公開表示</a>
+            ${contractMode() ? "" : `<a class="btn btn-secondary btn-small" href="catalog.html?product=${encodeURIComponent(product.public_slug || "")}" target="_blank" rel="noopener">公開表示</a>`}
           </div>
         </div>
       </article>
@@ -923,7 +929,7 @@ document.addEventListener("DOMContentLoaded", () => {
     setChecked("#editConsultationEnabled", product?.consultation_enabled !== false);
     setChecked("#editFeatured", product?.is_featured === true);
     setChecked("#editSoldOut", product?.is_sold_out === true);
-    setChecked("#editPublished", product?.is_published !== false);
+    setChecked("#editPublished", contractMode()&&!product ? false : product?.is_published !== false);
     setChecked("#editActive", product?.is_active !== false);
     setChecked("#editRequiresQuote", product?.requires_quote === true);
     setChecked("#editRequiresSignboard", product?.requires_signboard === true);
@@ -1101,7 +1107,7 @@ document.addEventListener("DOMContentLoaded", () => {
         <img src="${DPRO.escape(photo.public_url)}" alt="${DPRO.escape(photo.alt_text || product.product_name || "商品写真")}" loading="lazy">
         <div class="owner-photo-item-foot">
           <span>${photo.is_primary ? "メイン写真" : "商品写真"}</span>
-          <button type="button" class="btn btn-danger btn-small owner-delete-photo" data-photo-id="${DPRO.escape(photo.id)}">削除</button>
+          ${contractMode() ? `<span class="help">写真削除は準備中</span>` : `<button type="button" class="btn btn-danger btn-small owner-delete-photo" data-photo-id="${DPRO.escape(photo.id)}">削除</button>`}
         </div>
       </article>
     `).join("");
