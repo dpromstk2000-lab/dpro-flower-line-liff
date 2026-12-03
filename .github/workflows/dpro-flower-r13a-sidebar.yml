@@ -1,0 +1,132 @@
+name: DPRO FLOWER R1.3A owner sidebar layout
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dpro-flower-r13a-sidebar.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: dpro-flower-r13a-sidebar
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Verify exact source and isolated browser QA before publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "dpromstk2000-lab/dpro-flower-line-liff"
+          test -z "$(git status --porcelain)"
+          start=$(git rev-parse HEAD)
+          work=$(mktemp -d)
+          cat > "$work/patch.py" <<'END_PATCH'
+          from pathlib import Path
+          import subprocess
+          expected={'owner.html':'557379ef0123989e9c08c334a4849abcd0a1ecd3','flower-r1.css':'3594c84bdac39c006d210493fc70840abd70f7a1','owner-next.css':'a72109208e7a536b45792731691ac56f735c9094','common.css':'e23062d9df6d1395bad2a6fab4f4b4d7a8122f45'}
+          for p,h in expected.items():
+              assert subprocess.check_output(['git','hash-object',p],text=True).strip()==h, 'STOP source changed: '+p
+          p=Path('owner.html');s=p.read_text();a='flower-r1.css?v=R1';assert s.count(a)==1;s=s.replace(a,'flower-r1.css?v=R13A-SIDEBAR');p.write_text(s)
+          p=Path('flower-r1.css');s=p.read_text();assert 'FLOWER R13A: owner sidebar' not in s;p.write_text(s+'\n/* FLOWER R13A: owner sidebar viewport and short-screen accessibility. */\n@media screen and (min-width:981px){\n  .owner-app{background:linear-gradient(to right,#17392d 0 264px,transparent 264px)}\n  .owner-sidebar{align-self:start;height:calc(100vh - 69px);height:calc(100dvh - 69px);min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain}\n  .owner-sidebar>*{flex-shrink:0}\n}\n@media screen and (min-width:981px) and (max-height:760px){\n  .owner-sidebar{position:relative;top:auto;align-self:stretch;height:auto;overflow:visible;overscroll-behavior-y:auto}\n}\n@media screen and (max-width:980px){\n  .owner-sidebar{height:100vh;height:100dvh;z-index:101;overflow-y:auto;overscroll-behavior-y:contain}\n  .owner-sidebar>*{flex-shrink:0}\n  .owner-sidebar-backdrop{z-index:100}\n}\n')
+          print('PASS guarded CSS-only patch and cache refresh')
+          END_PATCH
+          cat > "$work/qa_sidebar.py" <<'END_QA'
+          import os,sys,json,threading,functools
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
+          from playwright.sync_api import sync_playwright,expect
+          root=Path(sys.argv[1]).resolve()
+          class Quiet(SimpleHTTPRequestHandler):
+              def log_message(self,*args): pass
+          server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(root)))
+          threading.Thread(target=server.serve_forever,daemon=True).start()
+          base=f'http://127.0.0.1:{server.server_port}'
+          with sync_playwright() as p:
+              browser=p.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM_PATH') or None,args=['--no-sandbox'])
+              for demo in [True,False]:
+                  page=browser.new_page(viewport={'width':1440,'height':900});calls=[];errors=[]
+                  page.on('pageerror',lambda e: errors.append(str(e)))
+                  def route(r):
+                      u=urlsplit(r.request.url)
+                      if r.request.url.startswith(base+'/'):
+                          if not demo and u.path=='/config.js':
+                              s=(root/'config.js').read_text();assert s.count('SHOP_CODE: "dpro_flower_demo"')==1
+                              return r.fulfill(content_type='application/javascript',body=s.replace('SHOP_CODE: "dpro_flower_demo"','SHOP_CODE: "qa_shop_a"'))
+                          return r.continue_()
+                      if u.hostname=='cbknucemarcpbscirzyv.supabase.co':
+                          path=u.path.split('/api/',1)[-1];method=r.request.method;calls.append((path,method,r.request.headers.get('authorization')))
+                          cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,DELETE,OPTIONS','Access-Control-Allow-Headers':'*'}
+                          if method=='OPTIONS':return r.fulfill(status=204,headers=cors,body='')
+                          data={'ok':True}
+                          if path=='public/shop':data.update(shop={'shop_name':'QA DEMO店舗','phone':'000','address':'QA','timezone':'Asia/Tokyo'},settings={'default_slot_minutes':30},business_hours=[])
+                          elif path=='owner/session' and method=='POST':data.update(token='a'*64,shop_code='qa_shop_a')
+                          elif path=='owner/config':
+                              assert not demo and 'shop_code=qa_shop_a' in u.query and r.request.headers.get('authorization')=='Bearer '+'a'*64
+                              if method=='GET':data.update(settings_version=1,shop={'shop_name':'QA 本番店舗'},hours=[],blackouts=[],staff=[])
+                              else:data.update(settings_version=2)
+                          elif path=='admin/login':pass
+                          else:return r.fulfill(status=400,headers=cors,content_type='application/json',body=json.dumps({'ok':False,'message':'unexpected mock route'}))
+                          return r.fulfill(status=200,headers=cors,content_type='application/json',body=json.dumps(data))
+                      return r.abort()
+                  page.route('**/*',route)
+                  page.goto(base+'/owner.html?demo='+('1' if demo else '0')+'#settings',wait_until='domcontentloaded')
+                  if not demo:
+                      page.locator('#adminCode').fill('QA-CODE');page.locator('#loginButton').click()
+                  expect(page.locator('#panel-settings')).to_be_visible(timeout=15000)
+                  if demo:
+                      expect(page.locator('#flowerShopInfo')).to_contain_text('QA DEMO店舗',timeout=15000)
+                      assert page.locator('#flowerShopInfo form').count()==0
+                      assert not any(c[0]=='owner/config' for c in calls)
+                  else:
+                      expect(page.locator('#flowerShopInfo [name="shop_name"]')).to_have_value('QA 本番店舗',timeout=15000)
+                      assert any(c[0]=='owner/config' and c[1]=='GET' and c[2]=='Bearer '+'a'*64 for c in calls)
+                      expect(page.locator('[data-panel="dashboard"]')).to_be_disabled()
+                      assert not any(c[0]=='admin/dashboard' for c in calls)
+                  if demo:
+                      for width,height in [(1440,900),(1366,440),(768,500),(390,844)]:
+                          page.set_viewport_size({'width':width,'height':height})
+                          sidebar=page.locator('#ownerSidebar')
+                          guide=sidebar.locator('.flower-guide')
+                          if width<=980:
+                              page.locator('#mobileSidebarButton').click()
+                              expect(sidebar).to_have_class('owner-sidebar open')
+                              page.wait_for_timeout(250)
+                          else:
+                              expected='relative' if height<=760 else 'sticky'
+                              assert sidebar.evaluate('e=>getComputedStyle(e).position')==expected
+                          guide.scroll_into_view_if_needed()
+                          r=guide.bounding_box()
+                          assert r and r['y']>=-2 and r['y']+r['height']<=height+2, (width,height,r)
+                          assert guide.evaluate('e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}'), (width,height,'guide obscured')
+                          if width<=980:
+                              # Close through the actual mobile backdrop without touching data.
+                              page.locator('#sidebarBackdrop').click(position={'x':width-5,'y':height//2})
+                              expect(sidebar).not_to_have_class('owner-sidebar open')
+                          print('PASS full owner UI sidebar access',width,height,flush=True)
+                  assert not errors,errors
+                  print('PASS real owner UI with isolated '+('DEMO read-only' if demo else 'production owner session and settings routing'),flush=True)
+                  page.close()
+              browser.close()
+          server.shutdown()
+          END_QA
+          python "$work/patch.py"
+          python -m pip install --disable-pip-version-check playwright==1.52.0
+          python -m playwright install --with-deps chromium
+          python "$work/qa_sidebar.py" .
+          git add -- owner.html flower-r1.css
+          test "$(git diff --cached --name-only | LC_ALL=C sort | tr '\n' ' ')" = 'flower-r1.css owner.html '
+          test -z "$(git diff --name-only)"
+          git diff --cached --check
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = "$start" || { echo "STOP main changed during QA"; exit 1; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "FLOWER R13A owner sidebar short viewport access"
+          git push origin HEAD:main
