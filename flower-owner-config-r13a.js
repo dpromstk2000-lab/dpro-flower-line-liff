@@ -35,7 +35,7 @@ async function render(host,d,c,saved=false){
   catch(e){msg(saved?'保存済みですが再取得できません。再読み込みしてください。':'設定を取得できません。認証・接続設定を確認してください。',true);return;}
   msg(saved?'保存しました。最新の設定を表示しています。':'認証済みオーナー専用の設定画面です。');
   async function save(action,payload){
-    if(busy||locked||!current())return;busy=true;reload.disabled=true;
+    if(busy||locked||!current())return;clearIssuedKey();busy=true;reload.disabled=true;
     const controls=[...body.querySelectorAll('input,select,button')];controls.forEach(x=>x.disabled=true);
     try{const result=await api.save(action,payload,version);if(result.ok!==true||!Number.isSafeInteger(result.settings_version)||result.settings_version<=version)throw Error('invalid save response');if(!current())return;locked=true;await render(host,d,c,true);}
     catch(e){if(!current())return;locked=true;msg(e.status===409||e.data?.code==='VERSION_CONFLICT'?'別の操作で設定が変更されました。再読み込みしてから入力し直してください。':'保存を確認できませんでした。再読み込みして状態を確認してください。',true);}
@@ -55,11 +55,30 @@ async function render(host,d,c,saved=false){
   }
   const bs=block(body,'臨時休業'),bf=el('form',bs);const date=field(bf,'date','休業日','',{type:'date',min:d.todayJst(),required:true}),reason=field(bf,'reason','理由','',{maxLength:300});submit(bf,'blackout_add',()=>({date:date.value,reason:reason.value.trim()}));
   for(const v of data.blackouts){const line=el('div',bs);el('span',line,String(v.blackout_date)+' '+String(v.reason||''));if(v.blackout_date>=d.todayJst()){const x=button(line,'休業設定を取り消す');x.dataset.blackoutId=v.id;x.addEventListener('click',()=>{if(root.confirm('この休業設定を取り消しますか？'))save('blackout_remove',{id:v.id});});}}
-  const ss=block(body,'スタッフ管理');el('p',ss,'担当権限の設定です。個別ログイン認証は別工程です。既存スタッフの変更時は認証情報とセッションが失効します。');const roles=[['manager','管理担当'],['designer','制作担当'],['delivery','配達担当'],['staff','一般スタッフ']];
+  const ss=block(body,'スタッフ管理');el('p',ss,'スタッフ情報を保存した後、個別認証キーを発行できます。再発行・権限変更時は旧認証が失効します。キーは本人に安全な方法で渡してください。');const roles=[['manager','管理担当'],['designer','制作担当'],['delivery','配達担当'],['staff','一般スタッフ']];
+  function clearIssuedKey(){body.querySelectorAll('[data-issued-key]').forEach(x=>x.remove());}
+  async function issueKey(st,f){
+    if(busy||locked||!current()||!canEdit(d,c)||!st.is_active)return;
+    if(!root.confirm('認証キーを発行します。旧キー・既存セッションは失効します。よろしいですか？'))return;
+    clearIssuedKey();busy=true;reload.disabled=true;
+    const controls=[...body.querySelectorAll('input,select,button')],old=controls.map(x=>x.disabled);controls.forEach(x=>x.disabled=true);
+    try{
+      const r=await d.api('/api/owner/staff-key?'+new URLSearchParams({shop_code:c.SHOP_CODE}),{admin:true,method:'POST',body:{staff_id:st.id}});
+      if(!current())return;
+      if(r.ok!==true||r.staff_code!==st.staff_code||typeof r.access_key!=='string'||!/^[0-9a-f]{32}$/.test(r.access_key))throw Error('invalid response');
+      const area=el('div',f,undefined,'alert alert-success');area.dataset.issuedKey='1';
+      el('p',area,'新しい認証キー（この画面でのみ表示）');
+      const value=el('code',area,r.access_key);value.style.overflowWrap='anywhere';
+      button(area,'表示を閉じる').addEventListener('click',()=>area.remove());
+      msg('認証キーを発行しました。本人以外には共有しないでください。');
+    }catch(e){msg('発行結果を確認できません。必要に応じて再発行してください。',true);}
+    finally{busy=false;if(current()){reload.disabled=false;controls.forEach((x,i)=>x.disabled=old[i]);}}
+  }
   function staffForm(st){const f=el('form',ss);f.dataset.staffId=st?.id||'new';el('h4',f,st?st.display_name:'新規スタッフ');if(st&&(st.role==='owner'||!roles.some(([v])=>v===st.role))){el('p',f,'この役割はここでは変更できません。');return;}
     const code=field(f,'staff_code','スタッフコード',st?.staff_code||'',{required:true,maxLength:32,pattern:'[A-Za-z0-9_\\-]{1,32}',readOnly:Boolean(st)}),name=field(f,'display_name','氏名',st?.display_name||'',{required:true,maxLength:100}),role=field(f,'role','役割',st?.role||'staff',{choices:roles,required:true});
     const active=field(f,'is_active','利用中',st?.is_active??true,{type:'checkbox'}),produce=field(f,'can_produce','制作担当',st?.can_produce??false,{type:'checkbox'}),deliver=field(f,'can_deliver','配達担当',st?.can_deliver??false,{type:'checkbox'});
     submit(f,'staff_save',()=>({...(st?{id:st.id}:{}),staff_code:code.value.trim(),display_name:name.value.trim(),role:role.value,is_active:active.checked,can_produce:produce.checked,can_deliver:deliver.checked}));
+    if(st?.is_active){const keyButton=button(f,'認証キー発行・再発行');keyButton.dataset.staffKey=st.id;keyButton.addEventListener('click',()=>issueKey(st,f));}
   }
   for(const st of data.staff)staffForm(st);staffForm(null);
 }

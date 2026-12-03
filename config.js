@@ -22,6 +22,16 @@ document.addEventListener("DOMContentLoaded", () => {
   const STAFF_CODE_KEY = "dpro_flower_staff_code";
   const STAFF_TOKEN_KEY = "dpro_flower_staff_token";
   const OWNER_TOKEN_KEY = "dpro_flower_owner_token";
+  const productionStaff = isStaffPage && !DPRO.isDemo() && /^[A-Za-z0-9_-]{1,100}$/.test(cfg.SHOP_CODE) && !/_demo$/i.test(cfg.SHOP_CODE);
+  const demoStaff = isStaffPage && DPRO.isDemo() && cfg.SHOP_CODE === "dpro_flower_demo";
+  let productionStaffToken = "";
+  DPRO.isProductionStaffCandidate = () => productionStaff;
+  DPRO.revokeProductionStaff = async () => {
+    const token=productionStaffToken;productionStaffToken="";
+    sessionStorage.removeItem(STAFF_TOKEN_KEY);sessionStorage.removeItem(STAFF_CODE_KEY);
+    if(!token)return;
+    return originalApi("/api/staff/session?"+new URLSearchParams({shop_code:cfg.SHOP_CODE}),{method:"DELETE",headers:{"x-staff-token":token}});
+  };
 
   const originalApi = DPRO.api.bind(DPRO);
   const originalGetAdminCode = DPRO.getAdminCode.bind(DPRO);
@@ -39,7 +49,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   DPRO.getAdminCode = function getAdminCodeR2() {
     if (isStaffPage) {
-      return sessionStorage.getItem(STAFF_CODE_KEY) || (DPRO.isDemo() ? "DESIGNER01" : "");
+      return demoStaff ? (sessionStorage.getItem(STAFF_CODE_KEY) || "DESIGNER01") : "";
     }
     if (!DPRO.isDemo()) return "";
     return originalGetAdminCode();
@@ -47,7 +57,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   DPRO.saveAdminCode = function saveAdminCodeR2(code) {
     if (isStaffPage) {
-      sessionStorage.setItem(STAFF_CODE_KEY, String(code || ""));
+      if (demoStaff) sessionStorage.setItem(STAFF_CODE_KEY, String(code || ""));
       return;
     }
     if (!DPRO.isDemo()) return;
@@ -66,6 +76,19 @@ document.addEventListener("DOMContentLoaded", () => {
 
   DPRO.api = async function apiR2(requestPath, options = {}) {
     if (options.admin && isStaffPage) {
+      if (!productionStaff && !demoStaff) throw new Error("店舗の接続設定を確認してください。");
+      if (productionStaff) {
+        if (requestPath !== "/api/admin/login") throw new Error("本番業務APIは契約前準備中です。");
+        const staffCode=String(options.adminCode||"").trim();
+        const keyInput=document.querySelector("#staffAccessKey");
+        const accessKey=String(keyInput?.value||"").trim();
+        if(!/^[A-Za-z0-9_-]{1,32}$/.test(staffCode)||!/^[0-9a-f]{32}$/.test(accessKey))throw new Error("スタッフコードと32文字の認証キーを入力してください。");
+        keyInput.value="";productionStaffToken="";
+        const data=await originalApi("/api/staff/session?"+new URLSearchParams({shop_code:cfg.SHOP_CODE}),{method:"POST",body:{shop_code:cfg.SHOP_CODE,staff_code:staffCode,access_key:accessKey,ttl_minutes:480}});
+        if(data.ok!==true||data.demo!==false||data.shop_code!==cfg.SHOP_CODE||typeof data.token!=="string"||!/^[0-9a-f]{64}$/.test(data.token))throw new Error("スタッフ認証を確認できませんでした。");
+        productionStaffToken=data.token;
+        return data;
+      }
       if (requestPath === "/api/admin/login") {
         const staffCode = String(options.adminCode || DPRO.getAdminCode() || "").trim();
         if (!staffCode) throw new Error("スタッフコードを入力してください。");
@@ -123,6 +146,9 @@ document.addEventListener("DOMContentLoaded", () => {
       input.setAttribute("aria-label", "スタッフコード");
     }
 
+    const keyInput=document.querySelector("#staffAccessKey");
+    if(keyInput)keyInput.classList.toggle("hidden",!productionStaff);
+    if(productionStaff){sessionStorage.removeItem(STAFF_TOKEN_KEY);sessionStorage.removeItem(STAFF_CODE_KEY);}
     const loginCard = document.querySelector(".staff-login-card");
     if (loginCard && DPRO.isDemo() && !loginCard.querySelector("[data-r2-staff-help]")) {
       const help = document.createElement("div");
@@ -134,6 +160,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const revokeStaff = () => {
+      if(productionStaff){DPRO.revokeProductionStaff().catch(()=>{});return;}
       const token = sessionStorage.getItem(STAFF_TOKEN_KEY) || "";
       sessionStorage.removeItem(STAFF_TOKEN_KEY);
       if (!token) return;

@@ -39,10 +39,16 @@
             placeholder="管理コード"
             aria-label="管理コード"
           >
+          <input id="staffAccessKey" class="hidden" type="password" autocomplete="off" maxlength="32" placeholder="個別認証キー（32文字）" aria-label="個別認証キー">
           <button id="loginButton" type="button" class="btn btn-primary">作業画面を開く</button>
           <button id="clearCodeButton" type="button" class="btn btn-danger">保存コード削除</button>
         </div>
         <div id="loginAlert" class="hidden" role="alert"></div>
+        <div id="staffContractStatus" class="hidden" role="status">
+          <h2>スタッフ認証に成功しました</h2>
+          <p>本番業務APIは契約前準備中です。注文・制作・配達の操作はまだ利用できません。</p>
+          <button id="staffContractLogout" type="button" class="btn btn-secondary">ログアウト</button>
+        </div>
       </article>
     </section>
 
@@ -204,8 +210,8 @@
     </form>
   </dialog>
 
-  <script src="config.js?v=FLOWER-15"></script>
+  <script src="config.js?v=FLOWER-R13A-STAFF-AUTH"></script>
   <script src="common.js?v=FLOWER-15"></script>
-  <script src="staff-next.js?v=FLOWER-NEXT-7"></script>
+  <script src="staff-next.js?v=FLOWER-R13A-STAFF-AUTH"></script>
 </body>
 </html>

@@ -29,7 +29,8 @@ document.addEventListener("DOMContentLoaded", () => {
   bindEvents();
 
   codeInput.value = DPRO.getAdminCode();
-  if (DPRO.getAdminCode()) login();
+  let loginPending=false;
+  if (DPRO.isDemo() && DPRO.getAdminCode()) login();
 
   function mountNavigation() {
     const demo = DPRO.isDemo() ? "?demo=1" : "";
@@ -79,6 +80,15 @@ document.addEventListener("DOMContentLoaded", () => {
       if (event.key === "Enter") login();
     });
 
+    DPRO.qs("#staffAccessKey").addEventListener("keydown", event=>{if(event.key==="Enter")login();});
+    DPRO.qs("#staffContractLogout").addEventListener("click", async()=>{
+      const b=DPRO.qs("#staffContractLogout");b.disabled=true;
+      let ok=true;try{await DPRO.revokeProductionStaff();}catch{ok=false;}
+      state.authenticated=false;DPRO.qs("#staffContractStatus").classList.add("hidden");
+      DPRO.qs(".staff-login-code-row").classList.remove("hidden");codeInput.value="";
+      DPRO.qs("#staffAccessKey").value="";b.disabled=false;
+      DPRO.setAlert(loginAlert,ok?"ログアウトしました。":"端末の認証を解除しました。サーバーの失効は確認できませんでした。","info");
+    });
     DPRO.qs("#clearCodeButton").addEventListener("click", clearSavedCode);
     DPRO.qs("#logoutButton").addEventListener("click", logout);
     DPRO.qs("#reloadButton").addEventListener("click", loadAll);
@@ -99,6 +109,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function login() {
+    if(loginPending||state.authenticated)return;
     const code = codeInput.value.trim() || DPRO.getAdminCode();
     if (!code) {
       DPRO.setAlert(loginAlert, "管理コードを入力してください。", "error");
@@ -106,6 +117,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const button = DPRO.qs("#loginButton");
+    loginPending=true;DPRO.qs("#clearCodeButton").disabled=true;
     DPRO.setButtonBusy(button, true, "確認中…");
 
     try {
@@ -114,6 +126,12 @@ document.addEventListener("DOMContentLoaded", () => {
         admin: true,
         adminCode: code,
       });
+      if(DPRO.isProductionStaffCandidate()){
+        state.authenticated=true;codeInput.value="";DPRO.qs("#staffAccessKey").value="";
+        DPRO.qs(".staff-login-code-row").classList.add("hidden");
+        DPRO.qs("#staffContractStatus").classList.remove("hidden");DPRO.setAlert(loginAlert,"");
+        return;
+      }
       DPRO.saveAdminCode(code);
       state.authenticated = true;
       lock.classList.add("hidden");
@@ -122,8 +140,9 @@ document.addEventListener("DOMContentLoaded", () => {
       DPRO.setAlert(loginAlert, "");
       await loadAll();
     } catch (error) {
-      DPRO.setAlert(loginAlert, error.message, "error");
+      DPRO.setAlert(loginAlert, DPRO.isProductionStaffCandidate()?"スタッフ認証に失敗しました。コード・認証キー・接続設定を確認してください。":error.message, "error");
     } finally {
+      loginPending=false;DPRO.qs("#clearCodeButton").disabled=false;
       DPRO.setButtonBusy(button, false);
     }
   }
@@ -139,6 +158,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function clearSavedCode() {
     DPRO.clearAdminCode();
+    DPRO.qs("#staffAccessKey").value="";
     codeInput.value = "";
     DPRO.setAlert(loginAlert, "保存されている管理コードを削除しました。", "info");
   }
