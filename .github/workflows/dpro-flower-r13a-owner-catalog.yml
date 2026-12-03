@@ -1,0 +1,223 @@
+name: DPRO FLOWER R1.3A owner catalog guarded integration
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/dpro-flower-r13a-owner-catalog.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: flower-r13a-owner-catalog
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Guard latest owner sources and test before push
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "dpromstk2000-lab/dpro-flower-line-liff"
+          test -z "$(git status --porcelain)"
+          start=$(git rev-parse HEAD)
+          work=$(mktemp -d)
+          cat > "$work/flower-owner-catalog-r13a.js" <<'END_FLOWER_OWNER_CATALOG_R13A_JS'
+          /* FLOWER R13A: owner-only, explicitly scoped catalog routing; DEMO unchanged. */
+          document.addEventListener('DOMContentLoaded',()=>{
+            'use strict';
+            const d=window.DPRO,c=window.DPRO_FLOWER_CONFIG;
+            if(!d||!c)return;
+            const baseDemo=c.SHOP_CODE==='dpro_flower_demo';
+            if(baseDemo&&d.isDemo())return;
+            const shop=c.SHOP_CODE;
+            const enabled=!d.isDemo()&&typeof shop==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(shop)&&!/_demo$/i.test(shop)&&c.API_BASE_URL==='https://cbknucemarcpbscirzyv.supabase.co/functions/v1/flower-product-ready-v2';
+            const edge='https://cbknucemarcpbscirzyv.supabase.co/functions/v1/flower-product-ready-v2';
+            const worker='https://dpro-flower-line-api.dpromstk2000.workers.dev';
+            const uuid='[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+            let token='',generation=0;
+            sessionStorage.removeItem('dpro_flower_owner_token');
+            sessionStorage.removeItem('dpro_flower_admin_code');
+            async function request(host,path,method,body,auth=''){
+              const url=host+path;
+              const headers={Accept:'application/json'};
+              if(auth)headers.Authorization='Bearer '+auth;
+              if(body!==undefined)headers['Content-Type']='application/json';
+              const r=await fetch(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',credentials:'omit'});
+              const j=await r.json().catch(()=>null);
+              if(!r.ok||j?.ok!==true){const e=new Error(typeof j?.message==='string'?j.message:'処理結果を確認できません。');e.status=r.status;e.data={code:j?.code||j?.error||''};throw e;}
+              return j;
+            }
+            const scope='?'+new URLSearchParams({shop_code:shop});
+            const revoke=t=>t?request(edge,'/api/owner/session'+scope,'DELETE',undefined,t).catch(()=>{}):Promise.resolve();
+            function clear(){const t=token;token='';generation++;sessionStorage.removeItem('dpro_flower_owner_token');return revoke(t);}
+            for(const id of ['logoutButton','clearCodeButton','deleteSavedCodeButton'])document.querySelector('#'+id)?.addEventListener('click',clear,{capture:true});
+            d.api=async(path,o={})=>{
+              if(!enabled||!o.admin)throw Error('店舗の接続設定またはオーナー認証を確認してください。');
+              if(typeof path!=='string'||!path.startsWith('/api/')||path.includes('#'))throw Error('許可されていない接続先です。');
+              const u=new URL(path,'https://scope.invalid'),p=u.pathname,m=String(o.method||'GET').toUpperCase();
+              if(u.origin!=='https://scope.invalid'||u.searchParams.getAll('shop_code').length>1||(u.searchParams.has('shop_code')&&u.searchParams.get('shop_code')!==shop))throw Error('店舗の接続設定が一致しません。');
+              u.searchParams.set('shop_code',shop);
+              const target=p+u.search;
+              if(p==='/api/admin/login'&&m==='POST'){
+                const pending=clear(),g=generation;await pending;if(g!==generation)throw Error('ログイン状態が変更されました。');const code=String(o.adminCode||'').trim();
+                if(!code)throw Error('管理コードを入力してください。');
+                const j=await request(edge,'/api/owner/session'+scope,'POST',{shop_code:shop,code,ttl_minutes:480});
+                if(g!==generation||j.demo!==false||j.shop_code!==shop||typeof j.token!=='string'||!/^[0-9a-f]{64}$/.test(j.token)){if(j.shop_code===shop&&typeof j.token==='string'&&/^[0-9a-f]{64}$/.test(j.token))await revoke(j.token);throw Error('店舗別オーナー認証を確認できません。');}
+                token=j.token;const input=document.querySelector('#adminCode');if(input)input.value='';return {ok:true,shop_code:shop};
+              }
+              if(!token)throw Error('オーナー認証が必要です。');
+              const config=(p==='/api/owner/config'&&['GET','POST'].includes(m))||(p==='/api/owner/staff-key'&&m==='POST');
+              const catalog=(['/api/admin/products','/api/admin/categories'].includes(p)&&['GET','POST'].includes(m))||(m==='PATCH'&&new RegExp('^/api/admin/(products|categories)/'+uuid+'$').test(p))||(m==='POST'&&new RegExp('^/api/admin/products/'+uuid+'/photos$').test(p));
+              if(!config&&!catalog)throw Error('この本番業務は契約前準備中です。');
+              if(o.body!==undefined&&(!o.body||typeof o.body!=='object'||Array.isArray(o.body)||['shop_code','shop_id','id','storage_path','public_url','photo_url'].some(k=>Object.hasOwn(o.body,k))))throw Error('不正な保存先指定です。');
+              const g=generation,t=token;
+              try{const j=await request(config?edge:worker,target,m,o.body,t);if(g!==generation||token!==t)throw Error('ログイン状態が変更されました。');return j;}
+              catch(e){if(e.status===401&&g===generation)await clear();throw e;}
+            };
+          });
+          END_FLOWER_OWNER_CATALOG_R13A_JS
+          cat > "$work/patch.py" <<'END_PATCH_PY'
+          from pathlib import Path
+          import subprocess,sys
+          expected={'owner.html':'7a9a7e89b832817b2b1f52930ccc437ee462a4cc','owner-next.js':'3ba310cd323626ac331798d850410a0c1e72a883','config.js':'eb737abc24641a54738e3cb688a411b43bd53577','common.js':'64648219a70a02ad5d01c5076ba522889b8f701a','flower-owner-config-r13a.js':'5de47b83351b49c1c89881a0fccf65d45e1aaabe'}
+          for f,h in expected.items():
+              assert subprocess.check_output(['git','hash-object',f],text=True).strip()==h,'STOP source changed: '+f
+
+          def replace(s,a,b):
+              assert s.count(a)==1,'STOP anchor: '+a[:100]
+              return s.replace(a,b)
+          p=Path('owner.html');s=p.read_text();s=replace(s,'  <script src="owner-next.js?v=FLOWER-R13A-CONFIG"></script>','  <script src="flower-owner-catalog-r13a.js?v=R13A-CATALOG"></script>\n  <script src="owner-next.js?v=FLOWER-R13A-CATALOG"></script>');p.write_text(s)
+          p=Path('owner-next.js');s=p.read_text()
+          s=replace(s,'const PAGE_VERSION = "FLOWER-NEXT-6-OWNER-PC-20260721";','const PAGE_VERSION = "FLOWER-R13A-OWNER-CATALOG-20261204";\n  const contractMode = () => window.FlowerOwnerConfig.canEdit(DPRO,window.DPRO_FLOWER_CONFIG);\n  const contractPanels = new Set(["settings","products"]);')
+          s=replace(s,'if((b.dataset.panel||b.dataset.openPanel)!=="settings"){b.disabled=true;b.title="契約後に業務APIを接続します。";}','if(!contractPanels.has(b.dataset.panel||b.dataset.openPanel)){b.disabled=true;b.title="契約後に業務APIを接続します。";}')
+          s=replace(s,'DPRO.qs(".owner-sidebar-quick").hidden=true;','DPRO.qs(".owner-sidebar-quick").hidden=true;\n        DPRO.qs("#topnav").hidden=true;\n        const back=DPRO.qs("#flowerBack");back.dataset.openPanel="settings";back.textContent="店舗設定へ戻る";back.disabled=false;back.title="";')
+          s=replace(s,'openPanel(configOnly ? "settings" : (PANEL_META[requestedPanel] ? requestedPanel : "dashboard"), {','openPanel(configOnly ? (contractPanels.has(requestedPanel) ? requestedPanel : "settings") : (PANEL_META[requestedPanel] ? requestedPanel : "dashboard"), {')
+          s=replace(s,'state.authenticated = false;\n    window.FlowerOwnerConfig.clear','state.authenticated = false;\n    if(contractMode()){closeProductEditor();productForm.reset();state.loaded.clear();state.products=[];state.categories=[];state.currentEditingProduct=null;for(const id of ["#productAdminGrid","#categoryList","#productPhotoList"])DPRO.qs(id).replaceChildren();}\n    window.FlowerOwnerConfig.clear')
+          s=replace(s,'if(configOnly)panel="settings";','if(configOnly&&!contractPanels.has(panel))panel="settings";')
+          s=replace(s,'configOnly || panel === "dashboard"','configOnly ? panel === "settings" : panel === "dashboard"')
+          s=replace(s,'if (!force && state.loaded.has(panel) && !["calendar","settings"].includes(panel)) return;','if(contractMode()&&(!state.authenticated||!contractPanels.has(panel)))return;\n    if (!force && state.loaded.has(panel) && !["calendar","settings"].includes(panel) && !(contractMode()&&panel==="products")) return;')
+          s=replace(s,'契約前設定専用：店舗設定のみ接続。注文・制作等の本番業務APIは未接続です。','契約前設定：店舗設定・商品管理を接続。注文・制作・配達等の本番業務APIは未接続です。')
+          s=replace(s,'<a class="btn btn-secondary btn-small" href="catalog.html?product=${encodeURIComponent(product.public_slug || "")}" target="_blank" rel="noopener">公開表示</a>','${contractMode() ? "" : `<a class="btn btn-secondary btn-small" href="catalog.html?product=${encodeURIComponent(product.public_slug || "")}" target="_blank" rel="noopener">公開表示</a>`}')
+          s=replace(s,'setChecked("#editPublished", product?.is_published !== false);','setChecked("#editPublished", contractMode()&&!product ? false : product?.is_published !== false);')
+          s=replace(s,'<button type="button" class="btn btn-danger btn-small owner-delete-photo" data-photo-id="${DPRO.escape(photo.id)}">削除</button>','${contractMode() ? `<span class="help">写真削除は準備中</span>` : `<button type="button" class="btn btn-danger btn-small owner-delete-photo" data-photo-id="${DPRO.escape(photo.id)}">削除</button>`}')
+          p.write_text(s)
+          assert not Path('flower-owner-catalog-r13a.js').exists()
+          Path('flower-owner-catalog-r13a.js').write_bytes(Path(sys.argv[1]).read_bytes())
+          print('PASS guarded owner catalog integration; other pages untouched')
+          END_PATCH_PY
+          cat > "$work/qa.cjs" <<'END_QA_CJS'
+          const vm=require('vm'),fs=require('fs'),assert=require('node:assert/strict');
+          const source=fs.readFileSync(process.argv[2],'utf8');
+          const edge='https://cbknucemarcpbscirzyv.supabase.co',worker='https://dpro-flower-line-api.dpromstk2000.workers.dev';
+          const token='a'.repeat(64),id='ee0e37c5-b7cc-4b4b-8101-8b3e7328c217';let count=0;
+          const pass=n=>{console.log('PASS',n);count++};
+          function fixture(shop='qa_shop_a',demo=false){let calls=[],handlers={},storage=new Map([['dpro_flower_owner_token','old'],['dpro_flower_admin_code','old']]),input={value:'secret'},mode='ok';const d={isDemo:()=>demo,api:async()=>({old:true})},window={DPRO:d,DPRO_FLOWER_CONFIG:{SHOP_CODE:shop,API_BASE_URL:edge+'/functions/v1/flower-product-ready-v2'}};
+          const document={addEventListener:(n,fn)=>fn(),querySelector:id=>id==='#adminCode'?input:{addEventListener:(e,f)=>handlers[id]=f}};
+          const fetch=async(url,o)=>{calls.push({url,...o});let j={ok:true},status=200;if(url.includes('/owner/session')&&o.method==='POST'){j={ok:true,shop_code:shop,demo:false,token};if(mode==='wrong')j.shop_code='other';if(mode==='demo')j.demo=true;}if(mode==='unauthorized'&&url.includes('/admin/products')){status=401;j={ok:false,error:'owner_scope_denied'}}return {ok:status===200,status,json:async()=>j}};
+          vm.runInNewContext(source,{window,document,sessionStorage:{removeItem:k=>storage.delete(k)},URL,URLSearchParams,fetch});return {d,calls,handlers,storage,input,setMode:x=>mode=x};}
+          (async()=>{const f=fixture();const {d,calls,storage}=f;const admin={admin:true};const login=()=>d.api('/api/admin/login',{admin:true,method:'POST',adminCode:'secret'});await assert.rejects(d.api('/api/admin/products',admin));pass('pre-login blocked');assert.equal(storage.size,0);pass('old stored credential cleared');await login();assert.equal(new URL(calls.at(-1).url).origin,edge);assert.equal(f.input.value,'');pass('scoped login');await d.api('/api/owner/config?shop_code=qa_shop_a',admin);assert.equal(new URL(calls.at(-1).url).origin,edge);assert.equal(calls.at(-1).headers.Authorization,'Bearer '+token);pass('settings edge routing');await d.api('/api/admin/products?limit=500',admin);assert.equal(new URL(calls.at(-1).url).origin,worker);assert.equal(new URL(calls.at(-1).url).searchParams.get('shop_code'),'qa_shop_a');assert.equal(calls.at(-1).headers.Authorization,'Bearer '+token);assert.ok(!calls.at(-1).headers['x-admin-code']);pass('catalog scoped worker routing');await d.api('/api/admin/products/'+id,{...admin,method:'PATCH',body:{default_price:4400}});pass('product edit routing');await d.api('/api/admin/products/'+id+'/photos',{...admin,method:'POST',body:{filename:'qa.png',mime_type:'image/png'}});pass('photo add routing');let n=calls.length;for(const [p,o] of [['/api/admin/orders',admin],['/api/admin/products?shop_code=other',admin],['/api/admin/products?shop_code=qa_shop_a&shop_code=qa_shop_a',admin],['https://example.invalid/api/admin/products',admin],['/api/admin/products/'+id+'/photos/'+id,{...admin,method:'DELETE'}],['/api/admin/products',{...admin,method:'POST',body:{shop_id:id}}],['/api/admin/products',{}]])await assert.rejects(d.api(p,o));assert.equal(calls.length,n);pass('7 forbidden requests blocked before network');await f.handlers['#logoutButton']();assert.equal(calls.at(-1).method,'DELETE');assert.ok(calls.at(-1).url.includes('shop_code=qa_shop_a'));await assert.rejects(d.api('/api/admin/products',admin));pass('scoped logout');for(const mode of ['wrong','demo']){f.setMode(mode);await assert.rejects(login());await assert.rejects(d.api('/api/admin/products',admin));}pass('wrong shop and demo login denied');f.setMode('ok');await login();f.setMode('unauthorized');await assert.rejects(d.api('/api/admin/products',admin));await assert.rejects(d.api('/api/admin/products',admin));pass('401 clears session');assert.equal((await fixture('dpro_flower_demo',true).d.api('/api/admin/products',admin)).old,true);pass('DEMO unchanged');await assert.rejects(fixture('dpro_flower_demo',false).d.api('/api/admin/login',{...admin,method:'POST',adminCode:'1234'}));pass('demo shop production login blocked');console.log('TOTAL',count+'/13')})().catch(e=>{console.error(e);process.exit(1)});
+          END_QA_CJS
+          cat > "$work/qa_browser.py" <<'END_QA_BROWSER_PY'
+          import os,sys,json,threading,functools,base64
+          from pathlib import Path
+          from urllib.parse import urlsplit,parse_qs
+          from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
+          from playwright.sync_api import sync_playwright,expect
+          root=Path(sys.argv[1]).resolve()
+          class Quiet(SimpleHTTPRequestHandler):
+              def log_message(self,*args): pass
+          server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(root)))
+          threading.Thread(target=server.serve_forever,daemon=True).start()
+          base=f'http://127.0.0.1:{server.server_port}'
+          edge='cbknucemarcpbscirzyv.supabase.co';worker='dpro-flower-line-api.dpromstk2000.workers.dev';pid='ee0e37c5-b7cc-4b4b-8101-8b3e7328c217';phid='ffb6e02e-2d42-4519-995c-0b5a6d075960';token='a'*64
+          png=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1xkAAAAASUVORK5CYII=')
+          with sync_playwright() as pw:
+            browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM_PATH') or None,args=['--no-sandbox'])
+            for demo in [True,False]:
+              page=browser.new_page(viewport={'width':1440,'height':900});calls=[];errors=[];violations=[];products=[]
+              page.on('pageerror',lambda e:errors.append(str(e)))
+              def route(r):
+                u=urlsplit(r.request.url);method=r.request.method
+                if r.request.url.startswith(base+'/'):
+                  if not demo and u.path=='/config.js':
+                    s=(root/'config.js').read_text();assert s.count('SHOP_CODE: "dpro_flower_demo"')==1
+                    return r.fulfill(content_type='application/javascript',body=s.replace('SHOP_CODE: "dpro_flower_demo"','SHOP_CODE: "qa_shop_a"'))
+                  return r.continue_()
+                if u.hostname not in (edge,worker):return r.abort()
+                cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,PATCH,DELETE,OPTIONS','Access-Control-Allow-Headers':'*'}
+                if method=='OPTIONS':return r.fulfill(status=204,headers=cors,body='')
+                path='/api/'+u.path.split('/api/',1)[-1];body=r.request.post_data_json if r.request.post_data else {};headers=r.request.headers;calls.append((u.hostname,path,method,body))
+                data={'ok':True};status=200
+                try:
+                  if demo:
+                    assert u.hostname==edge and not headers.get('authorization')
+                    if path=='/api/admin/login':pass
+                    elif path=='/api/public/shop':data.update(shop={'shop_name':'QA DEMO店舗'},settings={},business_hours=[])
+                    elif path=='/api/admin/products':data.update(products=[])
+                    elif path=='/api/admin/categories':data.update(categories=[])
+                    else:raise AssertionError('unexpected demo route '+path)
+                  else:
+                    assert parse_qs(u.query).get('shop_code')==['qa_shop_a']
+                    assert 'x-admin-code' not in headers
+                    if path=='/api/owner/session' and method=='POST':
+                      assert u.hostname==edge and body['shop_code']=='qa_shop_a';data.update(token=token,shop_code='qa_shop_a',demo=False)
+                    else:
+                      assert headers.get('authorization')=='Bearer '+token
+                      if path=='/api/owner/session' and method=='DELETE':assert u.hostname==edge
+                      elif path=='/api/owner/config':
+                        assert u.hostname==edge;data.update(settings_version=1,shop={'shop_name':'QA 本番店舗'},hours=[],blackouts=[],staff=[])
+                      elif path=='/api/admin/categories':assert u.hostname==worker;data.update(categories=[])
+                      elif path=='/api/admin/products' and method=='GET':assert u.hostname==worker;data.update(products=products)
+                      elif path=='/api/admin/products' and method=='POST':
+                        assert u.hostname==worker and not body['is_published'];products.append({**body,'id':pid,'flower_product_photos':[]});data.update(product=products[0]);status=201
+                      elif path=='/api/admin/products/'+pid and method=='PATCH':
+                        assert u.hostname==worker;products[0].update(body);data.update(product=products[0])
+                      elif path=='/api/admin/products/'+pid+'/photos' and method=='POST':
+                        assert u.hostname==worker and base64.b64decode(body['base64_data'])==png and body['is_primary'];photo={'id':phid,'is_primary':True,'public_url':base+'/qa-image.png'};products[0]['flower_product_photos']=[photo];data.update(photo=photo);status=201
+                      else:raise AssertionError('unexpected production route '+path)
+                except Exception as ex:
+                  violations.append(str(ex));data={'ok':False,'message':'QA route rejected'};status=400
+                return r.fulfill(status=status,headers=cors,content_type='application/json',body=json.dumps(data))
+              page.route('**/*',route)
+              page.goto(base+'/owner.html?demo='+('1' if demo else '0')+'#settings',wait_until='domcontentloaded')
+              if not demo:page.locator('#adminCode').fill('QA-CODE');page.locator('#loginButton').click()
+              expect(page.locator('#panel-settings')).to_be_visible(timeout=15000)
+              if demo:
+                expect(page.locator('#flowerShopInfo')).to_contain_text('QA DEMO店舗');assert page.locator('#flowerShopInfo form').count()==0
+                expect(page.locator('[data-panel="dashboard"]')).to_be_enabled();page.locator('[data-panel="products"]').click();expect(page.locator('#productResultCount')).to_contain_text('0商品');assert all(x[0]==edge for x in calls);print('PASS existing DEMO settings and catalog',flush=True)
+              else:
+                expect(page.locator('#flowerShopInfo [name="shop_name"]')).to_have_value('QA 本番店舗');expect(page.locator('[data-panel="dashboard"]')).to_be_disabled();expect(page.locator('[data-panel="orders"]')).to_be_disabled();expect(page.locator('[data-panel="products"]')).to_be_enabled();print('PASS production owner login and settings guard',flush=True)
+                page.locator('[data-panel="products"]').click();expect(page.locator('#productResultCount')).to_contain_text('0商品');page.locator('#newProductButton').click();expect(page.locator('#editPublished')).not_to_be_checked();page.locator('#editProductName').fill('隔離検証商品');page.locator('#editProductCode').fill('QA');page.locator('#editDefaultPrice').fill('3300');page.locator('#saveProductButton').click();expect(page.locator('#productEditorAlert')).to_contain_text('商品を登録しました');print('PASS new product UI scoped save',flush=True)
+                page.locator('#editDefaultPrice').fill('4400');page.locator('#saveProductButton').click();expect(page.locator('#productEditorAlert')).to_contain_text('商品を更新しました');assert products[0]['default_price']==4400;print('PASS product edit UI',flush=True)
+                page.locator('#productPhotoFile').set_input_files({'name':'qa.png','mimeType':'image/png','buffer':png});page.locator('#productPhotoPrimary').check();page.locator('#uploadProductPhoto').click();expect(page.locator('#productEditorAlert')).to_contain_text('商品写真を追加しました');expect(page.locator('#productPhotoList')).to_contain_text('写真削除は準備中');assert page.locator('.owner-delete-photo').count()==0;print('PASS photo upload UI and unsupported delete hidden',flush=True)
+                page.locator('#closeProductEditor').click();page.locator('#flowerBack').click();expect(page.locator('#panel-settings')).to_be_visible();page.evaluate("location.hash='orders'");expect(page.locator('#panel-settings')).to_be_visible();assert not any(x[1]=='/api/admin/orders' for x in calls);print('PASS return and protected panel',flush=True)
+                assert page.evaluate("!JSON.stringify(sessionStorage).includes('a'.repeat(64))&&!JSON.stringify(localStorage).includes('a'.repeat(64))");page.locator('#logoutButton').click();expect(page.locator('#adminLock')).to_be_visible();page.wait_for_timeout(400);assert any(x[1]=='/api/owner/session' and x[2]=='DELETE' for x in calls);assert not page.locator('#productAdminGrid').inner_text().strip();print('PASS no persisted owner token; logout revokes and clears UI',flush=True)
+              assert not errors,errors
+              assert not violations,violations
+              page.close()
+            browser.close()
+          server.shutdown()
+          END_QA_BROWSER_PY
+          python "$work/patch.py" "$work/flower-owner-catalog-r13a.js"
+          node --check owner-next.js
+          node --check flower-owner-catalog-r13a.js
+          node "$work/qa.cjs" flower-owner-catalog-r13a.js
+          python -m pip install --disable-pip-version-check playwright==1.52.0
+          python -m playwright install --with-deps chromium
+          python "$work/qa_browser.py" .
+          git add -- owner.html owner-next.js flower-owner-catalog-r13a.js
+          test "$(git diff --cached --name-only | LC_ALL=C sort | tr '\n' ' ')" = 'flower-owner-catalog-r13a.js owner-next.js owner.html '
+          test -z "$(git diff --name-only)"
+          git diff --cached --check
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = "$start" || { echo "STOP main changed during QA"; exit 1; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "FLOWER R13A owner catalog scoped integration; preserve DEMO and other guards"
+          git push origin HEAD:main
+          echo "PASS target-only publication after browser QA"
