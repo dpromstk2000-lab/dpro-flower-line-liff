@@ -15,3 +15,13 @@
   .owner-sidebar>*{flex-shrink:0}
   .owner-sidebar-backdrop{z-index:100}
 }
+
+/* FLOWER R13A: full-page desktop sidebar; no nested desktop scroll. */
+@media screen and (min-width:981px){
+  .owner-next-body .owner-app > .owner-sidebar{
+    position:relative;top:auto;align-self:stretch;
+    height:auto;max-height:none;min-height:0;
+    overflow:visible;overscroll-behavior:auto;
+  }
+  .owner-next-body .owner-app > .owner-sidebar > *{flex-shrink:0}
+}
