@@ -1,0 +1,346 @@
+name: DPRO FLOWER R1.3A staff key and guarded login UI
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dpro-flower-r13a-staff-ui.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: dpro-flower-r13a-staff-ui
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Guard source, browser QA, publish only if passed
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "dpromstk2000-lab/dpro-flower-line-liff"
+          test -z "$(git status --porcelain)"
+          work=$(mktemp -d)
+          start=$(git rev-parse HEAD)
+          cat > "$work/patch.py" <<'END_FLOWER_STAFF_0'
+          from pathlib import Path
+          import subprocess,sys
+          expected={'config.js':'6197fb9c404f9ec79a9c4346eaa4ff9dc7f07b8b','common.js':'64648219a70a02ad5d01c5076ba522889b8f701a','staff.html':'efc1692ee02b2f014c4ef033350ff8c5a4dd2bd9','staff-next.js':'01cc315676e99cdf9f466212316f22912bab5278','flower-owner-config-r13a.js':'a0a1a3ea84c9d735d36d07978df1bfd997953fde','owner.html':'48a1b16d176b94302db768a3ac7cf560733c59d2'}
+          def rep(s,a,b):
+              assert s.count(a)==1, 'Unexpected anchor '+a[:100]
+              return s.replace(a,b)
+          def patch_owner(s):
+              s=rep(s,'担当権限の設定です。個別ログイン認証は別工程です。既存スタッフの変更時は認証情報とセッションが失効します。','スタッフ情報を保存した後、個別認証キーを発行できます。再発行・権限変更時は旧認証が失効します。キーは本人に安全な方法で渡してください。')
+              s=rep(s,"  function staffForm(st){", """  function clearIssuedKey(){body.querySelectorAll('[data-issued-key]').forEach(x=>x.remove());}
+            async function issueKey(st,f){
+              if(busy||locked||!current()||!canEdit(d,c)||!st.is_active)return;
+              if(!root.confirm('認証キーを発行します。旧キー・既存セッションは失効します。よろしいですか？'))return;
+              clearIssuedKey();busy=true;reload.disabled=true;
+              const controls=[...body.querySelectorAll('input,select,button')],old=controls.map(x=>x.disabled);controls.forEach(x=>x.disabled=true);
+              try{
+                const r=await d.api('/api/owner/staff-key?'+new URLSearchParams({shop_code:c.SHOP_CODE}),{admin:true,method:'POST',body:{staff_id:st.id}});
+                if(!current())return;
+                if(r.ok!==true||r.staff_code!==st.staff_code||typeof r.access_key!=='string'||!/^[0-9a-f]{32}$/.test(r.access_key))throw Error('invalid response');
+                const area=el('div',f,undefined,'alert alert-success');area.dataset.issuedKey='1';
+                el('p',area,'新しい認証キー（この画面でのみ表示）');
+                const value=el('code',area,r.access_key);value.style.overflowWrap='anywhere';
+                button(area,'表示を閉じる').addEventListener('click',()=>area.remove());
+                msg('認証キーを発行しました。本人以外には共有しないでください。');
+              }catch(e){msg('発行結果を確認できません。必要に応じて再発行してください。',true);}
+              finally{busy=false;if(current()){reload.disabled=false;controls.forEach((x,i)=>x.disabled=old[i]);}}
+            }
+            function staffForm(st){""")
+              s=rep(s,"    submit(f,'staff_save',()=>({...(st?{id:st.id}:{}),staff_code:code.value.trim(),display_name:name.value.trim(),role:role.value,is_active:active.checked,can_produce:produce.checked,can_deliver:deliver.checked}));", """    submit(f,'staff_save',()=>({...(st?{id:st.id}:{}),staff_code:code.value.trim(),display_name:name.value.trim(),role:role.value,is_active:active.checked,can_produce:produce.checked,can_deliver:deliver.checked}));
+              if(st?.is_active){const keyButton=button(f,'認証キー発行・再発行');keyButton.dataset.staffKey=st.id;keyButton.addEventListener('click',()=>issueKey(st,f));}""")
+              s=rep(s,"    if(busy||locked||!current())return;busy=true;reload.disabled=true;","    if(busy||locked||!current())return;clearIssuedKey();busy=true;reload.disabled=true;")
+              return s
+
+          def patch_config(s):
+              s=rep(s,'  const OWNER_TOKEN_KEY = "dpro_flower_owner_token";', '''  const OWNER_TOKEN_KEY = "dpro_flower_owner_token";
+            const productionStaff = isStaffPage && !DPRO.isDemo() && /^[A-Za-z0-9_-]{1,100}$/.test(cfg.SHOP_CODE) && !/_demo$/i.test(cfg.SHOP_CODE);
+            const demoStaff = isStaffPage && DPRO.isDemo() && cfg.SHOP_CODE === "dpro_flower_demo";
+            let productionStaffToken = "";
+            DPRO.isProductionStaffCandidate = () => productionStaff;
+            DPRO.revokeProductionStaff = async () => {
+              const token=productionStaffToken;productionStaffToken="";
+              sessionStorage.removeItem(STAFF_TOKEN_KEY);sessionStorage.removeItem(STAFF_CODE_KEY);
+              if(!token)return;
+              return originalApi("/api/staff/session?"+new URLSearchParams({shop_code:cfg.SHOP_CODE}),{method:"DELETE",headers:{"x-staff-token":token}});
+            };''')
+              s=rep(s,'      return sessionStorage.getItem(STAFF_CODE_KEY) || (DPRO.isDemo() ? "DESIGNER01" : "");','      return demoStaff ? (sessionStorage.getItem(STAFF_CODE_KEY) || "DESIGNER01") : "";')
+              s=rep(s,'      sessionStorage.setItem(STAFF_CODE_KEY, String(code || ""));','      if (demoStaff) sessionStorage.setItem(STAFF_CODE_KEY, String(code || ""));')
+              s=rep(s,'    if (options.admin && isStaffPage) {\n      if (requestPath === "/api/admin/login") {', '''    if (options.admin && isStaffPage) {
+                if (!productionStaff && !demoStaff) throw new Error("店舗の接続設定を確認してください。");
+                if (productionStaff) {
+                  if (requestPath !== "/api/admin/login") throw new Error("本番業務APIは契約前準備中です。");
+                  const staffCode=String(options.adminCode||"").trim();
+                  const keyInput=document.querySelector("#staffAccessKey");
+                  const accessKey=String(keyInput?.value||"").trim();
+                  if(!/^[A-Za-z0-9_-]{1,32}$/.test(staffCode)||!/^[0-9a-f]{32}$/.test(accessKey))throw new Error("スタッフコードと32文字の認証キーを入力してください。");
+                  keyInput.value="";productionStaffToken="";
+                  const data=await originalApi("/api/staff/session?"+new URLSearchParams({shop_code:cfg.SHOP_CODE}),{method:"POST",body:{shop_code:cfg.SHOP_CODE,staff_code:staffCode,access_key:accessKey,ttl_minutes:480}});
+                  if(data.ok!==true||data.demo!==false||data.shop_code!==cfg.SHOP_CODE||typeof data.token!=="string"||!/^[0-9a-f]{64}$/.test(data.token))throw new Error("スタッフ認証を確認できませんでした。");
+                  productionStaffToken=data.token;
+                  return data;
+                }
+                if (requestPath === "/api/admin/login") {''')
+              s=rep(s,'    const loginCard = document.querySelector(".staff-login-card");','''    const keyInput=document.querySelector("#staffAccessKey");
+              if(keyInput)keyInput.classList.toggle("hidden",!productionStaff);
+              if(productionStaff){sessionStorage.removeItem(STAFF_TOKEN_KEY);sessionStorage.removeItem(STAFF_CODE_KEY);}
+              const loginCard = document.querySelector(".staff-login-card");''')
+              s=rep(s,'    const revokeStaff = () => {\n      const token = sessionStorage.getItem(STAFF_TOKEN_KEY) || "";','''    const revokeStaff = () => {
+                if(productionStaff){DPRO.revokeProductionStaff().catch(()=>{});return;}
+                const token = sessionStorage.getItem(STAFF_TOKEN_KEY) || "";''')
+              return s
+
+          def patch_staff(s):
+              s=rep(s,'  if (DPRO.getAdminCode()) login();','  if (DPRO.isDemo() && DPRO.getAdminCode()) login();\n  let loginPending=false;')
+              # loginPending must initialize before auto login
+              s=rep(s,'  if (DPRO.isDemo() && DPRO.getAdminCode()) login();\n  let loginPending=false;','  let loginPending=false;\n  if (DPRO.isDemo() && DPRO.getAdminCode()) login();')
+              s=rep(s,'    DPRO.qs("#clearCodeButton").addEventListener("click", clearSavedCode);','''    DPRO.qs("#staffAccessKey").addEventListener("keydown", event=>{if(event.key==="Enter")login();});
+              DPRO.qs("#staffContractLogout").addEventListener("click", async()=>{
+                const b=DPRO.qs("#staffContractLogout");b.disabled=true;
+                let ok=true;try{await DPRO.revokeProductionStaff();}catch{ok=false;}
+                state.authenticated=false;DPRO.qs("#staffContractStatus").classList.add("hidden");
+                DPRO.qs(".staff-login-code-row").classList.remove("hidden");codeInput.value="";
+                DPRO.qs("#staffAccessKey").value="";b.disabled=false;
+                DPRO.setAlert(loginAlert,ok?"ログアウトしました。":"端末の認証を解除しました。サーバーの失効は確認できませんでした。","info");
+              });
+              DPRO.qs("#clearCodeButton").addEventListener("click", clearSavedCode);''')
+              s=rep(s,'  async function login() {\n    const code', '  async function login() {\n    if(loginPending||state.authenticated)return;\n    const code')
+              s=rep(s,'    DPRO.setButtonBusy(button, true, "確認中…");\n\n    try {','    loginPending=true;DPRO.qs("#clearCodeButton").disabled=true;\n    DPRO.setButtonBusy(button, true, "確認中…");\n\n    try {')
+              s=rep(s,'      DPRO.saveAdminCode(code);\n      state.authenticated = true;','''      if(DPRO.isProductionStaffCandidate()){
+                  state.authenticated=true;codeInput.value="";DPRO.qs("#staffAccessKey").value="";
+                  DPRO.qs(".staff-login-code-row").classList.add("hidden");
+                  DPRO.qs("#staffContractStatus").classList.remove("hidden");DPRO.setAlert(loginAlert,"");
+                  return;
+                }
+                DPRO.saveAdminCode(code);
+                state.authenticated = true;''')
+              s=rep(s,'      DPRO.setAlert(loginAlert, error.message, "error");\n    } finally {\n      DPRO.setButtonBusy(button, false);','      DPRO.setAlert(loginAlert, DPRO.isProductionStaffCandidate()?"スタッフ認証に失敗しました。コード・認証キー・接続設定を確認してください。":error.message, "error");\n    } finally {\n      loginPending=false;DPRO.qs("#clearCodeButton").disabled=false;\n      DPRO.setButtonBusy(button, false);')
+              s=rep(s,'    DPRO.clearAdminCode();\n    codeInput.value = "";','    DPRO.clearAdminCode();\n    DPRO.qs("#staffAccessKey").value="";\n    codeInput.value = "";')
+              return s
+
+          def patch_html(s):
+              s=rep(s,'          <button id="loginButton"','          <input id="staffAccessKey" class="hidden" type="password" autocomplete="off" maxlength="32" placeholder="個別認証キー（32文字）" aria-label="個別認証キー">\n          <button id="loginButton"')
+              s=rep(s,'        <div id="loginAlert" class="hidden" role="alert"></div>','''        <div id="loginAlert" class="hidden" role="alert"></div>
+                  <div id="staffContractStatus" class="hidden" role="status">
+                    <h2>スタッフ認証に成功しました</h2>
+                    <p>本番業務APIは契約前準備中です。注文・制作・配達の操作はまだ利用できません。</p>
+                    <button id="staffContractLogout" type="button" class="btn btn-secondary">ログアウト</button>
+                  </div>''')
+              s=rep(s,'config.js?v=FLOWER-15','config.js?v=FLOWER-R13A-STAFF-AUTH')
+              return rep(s,'staff-next.js?v=FLOWER-NEXT-7','staff-next.js?v=FLOWER-R13A-STAFF-AUTH')
+
+          if __name__=='__main__':
+              if len(sys.argv)>1 and sys.argv[1]=='--owner-only':
+                  f=Path('flower-owner-config-r13a.js');f.write_text(patch_owner(f.read_text()));sys.exit()
+              for p,h in expected.items():
+                  assert subprocess.check_output(['git','hash-object',p],text=True).strip()==h,'Source changed: '+p
+              for p,fn in [('config.js',patch_config),('staff-next.js',patch_staff),('staff.html',patch_html),('flower-owner-config-r13a.js',patch_owner),('owner.html',lambda s:rep(s,'flower-owner-config-r13a.js?v=R13A','flower-owner-config-r13a.js?v=R13A-STAFF-KEY'))]:
+                  f=Path(p);f.write_text(fn(f.read_text()))
+              print('PASS target source guard and exact patch anchors')
+          END_FLOWER_STAFF_0
+          cat > "$work/qa_key.py" <<'END_FLOWER_STAFF_1'
+          import os,sys
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright,expect
+          root=Path(sys.argv[1]).resolve()
+          with sync_playwright() as p:
+           b=p.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM_PATH') or None,args=['--no-sandbox']);page=b.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+           page.set_content('<main id="host"></main>');page.add_script_tag(path=str(root/'flower-owner-config-r13a.js'))
+           page.evaluate('''async()=>{window.calls=[];window.fail=false;window.cfg={SHOP_CODE:'qa_shop_a'};window.d={isDemo:()=>false,todayJst:()=> '2026-12-03',api:async(p,o)=>{calls.push({p,o});if(p.includes('/staff-key?')){if(fail)throw Error('denied');return {ok:true,staff_code:'QA01',access_key:'a'.repeat(32)}};return {ok:true,settings_version:1,shop:{shop_name:'QA'},hours:[],blackouts:[],staff:[{id:'active',staff_code:'QA01',display_name:'QA',role:'designer',is_active:true},{id:'disabled',staff_code:'QA02',display_name:'QA2',role:'staff',is_active:false},{id:'owner',staff_code:'OWNER',display_name:'owner',role:'owner',is_active:true}]}}};await FlowerOwnerConfig.render(document.querySelector('#host'),d,cfg)}''')
+           k=page.locator('[data-staff-key="active"]');expect(k).to_be_visible();assert page.locator('[data-staff-key]').count()==1;print('PASS only active non-owner staff keys')
+           page.once('dialog',lambda d:d.dismiss());k.click();assert page.evaluate('calls.length')==1;print('PASS confirmation cancel')
+           page.once('dialog',lambda d:d.accept());k.click();expect(page.locator('[data-issued-key] code')).to_have_text('a'*32);assert page.evaluate("calls.at(-1).p==='/api/owner/staff-key?shop_code=qa_shop_a' && calls.at(-1).o.admin===true && calls.at(-1).o.body.staff_id==='active'");print('PASS scoped authenticated key issuance')
+           page.locator('[data-issued-key] button').click();assert page.locator('[data-issued-key]').count()==0;print('PASS key display removed')
+           page.once('dialog',lambda d:d.accept());k.click();expect(page.locator('[data-issued-key]')).to_be_visible();page.locator('[data-config-reload]').click();expect(page.locator('[data-issued-key]')).to_have_count(0);print('PASS key removed on reload')
+           page.evaluate('fail=true');page.once('dialog',lambda d:d.accept());k.click();expect(page.locator('[data-config-status]')).to_contain_text('発行結果を確認できません');assert page.locator('[data-issued-key]').count()==0;print('PASS error no key display')
+           page.evaluate('FlowerOwnerConfig.clear(document.querySelector("#host"))');assert page.locator('#host button').count()==0;print('PASS logout clears key area')
+           assert not errors,errors;print('PASS no browser errors');b.close()
+          END_FLOWER_STAFF_1
+          cat > "$work/qa_staff.py" <<'END_FLOWER_STAFF_2'
+          import os,sys,json,threading,functools
+          from pathlib import Path
+          from urllib.parse import urlsplit,parse_qs
+          from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
+          from playwright.sync_api import sync_playwright,expect
+          root=Path(sys.argv[1]).resolve()
+          class Quiet(SimpleHTTPRequestHandler):
+              def log_message(self,*args): pass
+          server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(root)))
+          threading.Thread(target=server.serve_forever,daemon=True).start();base=f'http://127.0.0.1:{server.server_port}'
+          with sync_playwright() as p:
+           browser=p.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM_PATH') or None,args=['--no-sandbox'])
+           for demo in [True,False]:
+              page=browser.new_page(viewport={'width':390,'height':844});calls=[];errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+              def route(r):
+                u=urlsplit(r.request.url);method=r.request.method
+                if r.request.url.startswith(base+'/'):
+                  if not demo and u.path=='/config.js':
+                    s=(root/'config.js').read_text();assert s.count('SHOP_CODE: "dpro_flower_demo"')==1
+                    return r.fulfill(content_type='application/javascript',body=s.replace('SHOP_CODE: "dpro_flower_demo"','SHOP_CODE: "qa_shop_a"'))
+                  return r.continue_()
+                if u.hostname!='cbknucemarcpbscirzyv.supabase.co':return r.abort()
+                cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,DELETE,OPTIONS','Access-Control-Allow-Headers':'*'}
+                if method=='OPTIONS':return r.fulfill(status=204,headers=cors,body='')
+                path=u.path.split('/api/',1)[-1];body=r.request.post_data_json if method=='POST' else None;calls.append((path,method,parse_qs(u.query),body,r.request.headers.get('x-staff-token')))
+                status=200;data={'ok':True}
+                if path=='staff/session' and method=='POST':
+                  if demo:assert body['shop_code']=='dpro_flower_demo' and 'access_key' not in body
+                  else:assert body['shop_code']=='qa_shop_a' and body['staff_code']=='QA01' and parse_qs(u.query)=={'shop_code':['qa_shop_a']}
+                  if not demo and body['access_key']!='b'*32:status=401;data={'ok':False,'code':'STAFF_AUTH_INVALID'}
+                  else:data.update(token='a'*64,demo=demo,shop_code=body['shop_code'],staff={'staff_code':body['staff_code']},capabilities=['production_read'])
+                elif path=='staff/session' and method=='DELETE':assert r.request.headers.get('x-staff-token')=='a'*64
+                elif demo and path in ['admin/production-board','admin/orders','admin/delivery-board']:data.update(tasks=[],orders=[])
+                else:status=503;data={'ok':False,'code':'UNEXPECTED_MOCK_ROUTE'}
+                return r.fulfill(status=status,headers=cors,content_type='application/json',body=json.dumps(data))
+              page.route('**/*',route);page.goto(base+'/staff.html?demo='+('1' if demo else '0'),wait_until='domcontentloaded')
+              if demo:
+                expect(page.locator('#staffApp')).to_be_visible(timeout=15000);expect(page.locator('#staffAccessKey')).to_be_hidden();expect(page.locator('#staffContractStatus')).to_be_hidden();assert any(c[0]=='staff/session' and c[1]=='POST' for c in calls);print('PASS DEMO login and existing work screen')
+              else:
+                expect(page.locator('#staffAccessKey')).to_be_visible();assert not calls
+                page.locator('#adminCode').fill('QA01');page.locator('#staffAccessKey').fill('1234');page.locator('#loginButton').click();expect(page.locator('#loginAlert')).to_be_visible();assert not calls;print('PASS invalid key format blocked locally')
+                page.locator('#staffAccessKey').fill('c'*32);page.locator('#loginButton').click();expect(page.locator('#loginAlert')).to_contain_text('スタッフ認証に失敗');expect(page.locator('#loginButton')).to_be_enabled();expect(page.locator('#staffContractStatus')).to_be_hidden();assert len(calls)==1;print('PASS invalid key rejection')
+                page.locator('#staffAccessKey').fill('b'*32);page.locator('#loginButton').click();expect(page.locator('#staffContractStatus')).to_be_visible();expect(page.locator('#staffApp')).to_be_hidden();expect(page.locator('#staffAccessKey')).to_have_value('');assert all(c[0]=='staff/session' for c in calls);assert page.evaluate("!JSON.stringify(sessionStorage).includes('a'.repeat(64))&&!JSON.stringify(sessionStorage).includes('b'.repeat(32))&&!JSON.stringify(localStorage).includes('b'.repeat(32))");print('PASS production login without work API access or persistent key')
+                page.locator('#staffContractLogout').click();expect(page.locator('#staffContractStatus')).to_be_hidden();expect(page.locator('#staffAccessKey')).to_be_visible();assert calls[-1][1]=='DELETE' and calls[-1][2]=={'shop_code':['qa_shop_a']};print('PASS scoped logout and key clear')
+              assert not errors,errors;page.close()
+           browser.close()
+          server.shutdown()
+          END_FLOWER_STAFF_2
+          cat > "$work/qa_owner_regression.py" <<'END_FLOWER_STAFF_3'
+          import os, json, threading, sys
+          from pathlib import Path
+          from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+          from playwright.sync_api import sync_playwright, expect
+          root=Path(sys.argv[1]).resolve()
+          checks=[]
+          def ok(name): checks.append(name);print('PASS',name,flush=True)
+
+          def fixture(page):
+              page.set_content('<!doctype html><html><body><div id="config"></div></body></html>')
+              page.add_script_tag(path=str(root/'flower-owner-config-r13a.js'))
+              page.evaluate('''() => {
+                window.calls=[];window.mode='normal';window.version=5;
+                window.data={ok:true,settings_version:5,shop:{shop_name:'QA店舗',phone:'09000000000',address:'QA所在地'},hours:[{weekday:1,is_closed:false,open_time:'09:00:00',close_time:'18:00:00'}],blackouts:[{id:'qa-blackout',blackout_date:'2026-12-04',reason:'QA'}],staff:[{id:'owner',role:'owner',display_name:'オーナー'},{id:'qa-staff',staff_code:'A01',display_name:'QA担当',role:'designer',is_active:true,can_produce:true}]};
+                window.cfg={SHOP_CODE:'qa_shop_a'};
+                window.d={isDemo:()=>false,todayJst:()=> '2026-12-03',api:async(p,o)=>{
+                  calls.push({p,o});if(o.method==='POST'){
+                    if(mode==='conflict'){let e=new Error('conflict');e.status=409;throw e;}
+                    if(mode==='reject'){let e=new Error('reject');e.status=401;throw e;}
+                    if(o.body.action==='shop_save')Object.assign(data.shop,o.body.payload);
+                    version++;data.settings_version=version;return {ok:true,settings_version:version};
+                  }
+                  if(mode==='read-denied')throw Error('401');return JSON.parse(JSON.stringify(data));
+                }};return FlowerOwnerConfig.render(document.querySelector('#config'),d,cfg);
+              }''')
+
+          def run_helper(browser):
+              page=browser.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)));fixture(page)
+              expect(page.locator('input[name="shop_name"]')).to_have_value('QA店舗');ok('read and render')
+              assert page.locator('form[data-config-action="hours_save"]').count()==7;ok('seven weekdays')
+              assert page.locator('form[data-staff-id="owner"] button').count()==0;ok('owner role protected')
+              assert page.locator('form[data-staff-id="qa-staff"] input[name="staff_code"]').get_attribute('readonly') is not None;ok('existing staff code immutable')
+              assert page.evaluate("!FlowerOwnerConfig.canEdit(d,{SHOP_CODE:'dpro_flower_demo'}) && !FlowerOwnerConfig.canEdit({...d,isDemo:()=>true},cfg)");ok('DEMO guard')
+              assert page.evaluate('''async()=>{let n=calls.length;try{await FlowerOwnerConfig.client(d,cfg).save('shop_save',{shop_code:'b'},5);return false}catch{return calls.length===n}}''');ok('payload scope injection denied')
+              sf=page.locator('form[data-config-action="shop_save"]');sf.locator('[name="shop_name"]').fill('QA変更');sf.locator('button').click();expect(page.locator('[data-config-status]')).to_contain_text('保存しました');expect(page.locator('[name="shop_name"]')).to_have_value('QA変更');assert page.evaluate("calls.find(x=>x.o.method==='POST').o.body.payload.expected_version===5");ok('save then reload with expected version')
+              f=page.locator('form[data-weekday="1"]');f.locator('[name="is_closed"]').check();f.locator('button').click();expect(page.locator('[data-config-status]')).to_contain_text('保存しました');assert page.evaluate("calls.filter(x=>x.o.method==='POST').at(-1).o.body.payload.open_time===null");ok('closed day payload')
+              f=page.locator('form[data-config-action="blackout_add"]');assert f.locator('[name="date"]').get_attribute('min')=='2026-12-03';f.locator('[name="date"]').fill('2026-12-04');f.locator('[name="reason"]').fill('QA休業');f.locator('button').click();expect(page.locator('[data-config-status]')).to_contain_text('保存しました');ok('future blackout')
+              page.once('dialog',lambda d:d.accept());page.locator('[data-blackout-id="qa-blackout"]').click();expect(page.locator('[data-config-status]')).to_contain_text('保存しました');assert page.evaluate("calls.filter(x=>x.o.method==='POST').at(-1).o.body.action==='blackout_remove'");ok('blackout cancel')
+              f=page.locator('form[data-staff-id="new"]');f.locator('[name="staff_code"]').fill('QA-02');f.locator('[name="display_name"]').fill('QA担当2');f.locator('[name="can_produce"]').check();f.locator('button').click();expect(page.locator('[data-config-status]')).to_contain_text('保存しました');assert page.evaluate("calls.filter(x=>x.o.method==='POST').at(-1).o.body.payload.staff_code==='QA-02'");ok('staff create')
+              page.evaluate("mode='conflict'");page.locator('form[data-config-action="shop_save"] button').click();expect(page.locator('[data-config-status]')).to_contain_text('別の操作');expect(page.locator('form[data-config-action="shop_save"] button')).to_be_disabled();ok('conflict prevents retry')
+              page.evaluate("mode='normal'");page.locator('[data-config-reload]').click();expect(page.locator('[name="shop_name"]')).to_be_enabled();ok('reload recovers')
+              page.evaluate("mode='reject'");page.locator('form[data-config-action="shop_save"] button').click();expect(page.locator('[data-config-status]')).to_contain_text('保存を確認できません');ok('auth rejection no false success')
+              page.evaluate("FlowerOwnerConfig.clear(document.querySelector('#config'))");assert page.locator('#config input').count()==0;ok('clear on logout')
+              assert not errors,errors;ok('no browser JS errors');page.close()
+
+          with sync_playwright() as p:
+              browser=p.chromium.launch(headless=True, executable_path=os.getenv('CHROMIUM_PATH') or None,args=['--no-sandbox'])
+              run_helper(browser)
+              browser.close()
+          print('PASS',len(checks),'isolated configuration browser checks')
+          END_FLOWER_STAFF_3
+          cat > "$work/qa_owner_integration.py" <<'END_FLOWER_STAFF_4'
+          import os,sys,json,threading,functools
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
+          from playwright.sync_api import sync_playwright,expect
+          root=Path(sys.argv[1]).resolve()
+          class Quiet(SimpleHTTPRequestHandler):
+              def log_message(self,*args): pass
+          server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(root)))
+          threading.Thread(target=server.serve_forever,daemon=True).start()
+          base=f'http://127.0.0.1:{server.server_port}'
+          with sync_playwright() as p:
+              browser=p.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM_PATH') or None,args=['--no-sandbox'])
+              for demo in [True,False]:
+                  page=browser.new_page(viewport={'width':1440,'height':900});calls=[];errors=[]
+                  page.on('pageerror',lambda e: errors.append(str(e)))
+                  def route(r):
+                      u=urlsplit(r.request.url)
+                      if r.request.url.startswith(base+'/'):
+                          if not demo and u.path=='/config.js':
+                              s=(root/'config.js').read_text();assert s.count('SHOP_CODE: "dpro_flower_demo"')==1
+                              return r.fulfill(content_type='application/javascript',body=s.replace('SHOP_CODE: "dpro_flower_demo"','SHOP_CODE: "qa_shop_a"'))
+                          return r.continue_()
+                      if u.hostname=='cbknucemarcpbscirzyv.supabase.co':
+                          path=u.path.split('/api/',1)[-1];method=r.request.method;calls.append((path,method,r.request.headers.get('authorization')))
+                          cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,DELETE,OPTIONS','Access-Control-Allow-Headers':'*'}
+                          if method=='OPTIONS':return r.fulfill(status=204,headers=cors,body='')
+                          data={'ok':True}
+                          if path=='public/shop':data.update(shop={'shop_name':'QA DEMO店舗','phone':'000','address':'QA','timezone':'Asia/Tokyo'},settings={'default_slot_minutes':30},business_hours=[])
+                          elif path=='owner/session' and method=='POST':data.update(token='a'*64,shop_code='qa_shop_a')
+                          elif path=='owner/config':
+                              assert not demo and 'shop_code=qa_shop_a' in u.query and r.request.headers.get('authorization')=='Bearer '+'a'*64
+                              if method=='GET':data.update(settings_version=1,shop={'shop_name':'QA 本番店舗'},hours=[],blackouts=[],staff=[])
+                              else:data.update(settings_version=2)
+                          elif path=='admin/login':pass
+                          else:return r.fulfill(status=400,headers=cors,content_type='application/json',body=json.dumps({'ok':False,'message':'unexpected mock route'}))
+                          return r.fulfill(status=200,headers=cors,content_type='application/json',body=json.dumps(data))
+                      return r.abort()
+                  page.route('**/*',route)
+                  page.goto(base+'/owner.html?demo='+('1' if demo else '0')+'#settings',wait_until='domcontentloaded')
+                  if not demo:
+                      page.locator('#adminCode').fill('QA-CODE');page.locator('#loginButton').click()
+                  expect(page.locator('#panel-settings')).to_be_visible(timeout=15000)
+                  if demo:
+                      expect(page.locator('#flowerShopInfo')).to_contain_text('QA DEMO店舗',timeout=15000)
+                      assert page.locator('#flowerShopInfo form').count()==0
+                      assert not any(c[0]=='owner/config' for c in calls)
+                  else:
+                      expect(page.locator('#flowerShopInfo [name="shop_name"]')).to_have_value('QA 本番店舗',timeout=15000)
+                      assert any(c[0]=='owner/config' and c[1]=='GET' and c[2]=='Bearer '+'a'*64 for c in calls)
+                      expect(page.locator('[data-panel="dashboard"]')).to_be_disabled()
+                      assert not any(c[0]=='admin/dashboard' for c in calls)
+                  assert not errors,errors
+                  print('PASS real owner UI with isolated '+('DEMO read-only' if demo else 'production owner session and settings routing'),flush=True)
+                  page.close()
+              browser.close()
+          server.shutdown()
+          END_FLOWER_STAFF_4
+          python "$work/patch.py"
+          node --check config.js
+          node --check staff-next.js
+          node --check flower-owner-config-r13a.js
+          python -m pip install --disable-pip-version-check playwright==1.52.0
+          python -m playwright install --with-deps chromium
+          python "$work/qa_owner_regression.py" .
+          python "$work/qa_key.py" .
+          python "$work/qa_owner_integration.py" .
+          python "$work/qa_staff.py" .
+          git add -- config.js staff.html staff-next.js flower-owner-config-r13a.js owner.html
+          test "$(git diff --cached --name-only | LC_ALL=C sort | tr '\n' ' ')" = 'config.js flower-owner-config-r13a.js owner.html staff-next.js staff.html '
+          test -z "$(git diff --name-only)"
+          git diff --cached --check
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = "$start" || { echo "STOP: main changed during QA"; exit 1; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "FLOWER R13A staff key and gated login UI; DEMO preserved"
+          git push origin HEAD:main
+          echo "PASS: target-only publication after QA"
