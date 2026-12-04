@@ -43,7 +43,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     }
     if(!token)throw Error('オーナー認証が必要です。');
     const config=(p==='/api/owner/config'&&['GET','POST'].includes(m))||(p==='/api/owner/staff-key'&&m==='POST');
-    const catalog=(['/api/admin/products','/api/admin/categories'].includes(p)&&['GET','POST'].includes(m))||(m==='PATCH'&&new RegExp('^/api/admin/(products|categories)/'+uuid+'$').test(p))||(m==='POST'&&new RegExp('^/api/admin/products/'+uuid+'/photos$').test(p));
+    const catalog=(['/api/admin/products','/api/admin/categories'].includes(p)&&['GET','POST'].includes(m))||(m==='PATCH'&&new RegExp('^/api/admin/(products|categories)/'+uuid+'$').test(p))||(m==='POST'&&new RegExp('^/api/admin/products/'+uuid+'/photos$').test(p))||(m==='DELETE'&&o.body===undefined&&new RegExp('^/api/admin/products/'+uuid+'/photos/'+uuid+'$').test(p));
     if(!config&&!catalog)throw Error('この本番業務は契約前準備中です。');
     if(o.body!==undefined&&(!o.body||typeof o.body!=='object'||Array.isArray(o.body)||['shop_code','shop_id','id','storage_path','public_url','photo_url'].some(k=>Object.hasOwn(o.body,k))))throw Error('不正な保存先指定です。');
     const g=generation,t=token;

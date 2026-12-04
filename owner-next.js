@@ -1,7 +1,7 @@
 document.addEventListener("DOMContentLoaded", () => {
   "use strict";
 
-  const PAGE_VERSION = "FLOWER-R13A-OWNER-CATALOG-20261204";
+  const PAGE_VERSION = "FLOWER-R13A-OWNER-PHOTO-REMOVE-20261204";
   const contractMode = () => window.FlowerOwnerConfig.canEdit(DPRO,window.DPRO_FLOWER_CONFIG);
   const contractPanels = new Set(["settings","products"]);
   const PANEL_META = {
@@ -1107,7 +1107,7 @@ document.addEventListener("DOMContentLoaded", () => {
         <img src="${DPRO.escape(photo.public_url)}" alt="${DPRO.escape(photo.alt_text || product.product_name || "商品写真")}" loading="lazy">
         <div class="owner-photo-item-foot">
           <span>${photo.is_primary ? "メイン写真" : "商品写真"}</span>
-          ${contractMode() ? `<span class="help">写真削除は準備中</span>` : `<button type="button" class="btn btn-danger btn-small owner-delete-photo" data-photo-id="${DPRO.escape(photo.id)}">削除</button>`}
+          <button type="button" class="btn btn-danger btn-small owner-delete-photo" data-photo-id="${DPRO.escape(photo.id)}">削除</button>
         </div>
       </article>
     `).join("");
@@ -1124,16 +1124,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
     DPRO.setButtonBusy(button, true, "削除中…");
     try {
-      await DPRO.api(`/api/admin/products/${productId}/photos/${photoId}`, {
+      const removed = await DPRO.api(`/api/admin/products/${productId}/photos/${photoId}`, {
         method: "DELETE",
         admin: true,
       });
+      if (contractMode() && removed.storage_removed !== true) throw Error("画像ファイルの削除が確認できません。再試行してください。");
       await loadProducts();
       const updated = state.products.find(product => product.id === productId);
+      if (contractMode() && (!updated || (updated.flower_product_photos || []).some(photo => photo.id === photoId))) throw Error("削除後の商品情報を確認できません。再取得してください。");
+      if (contractMode() && (!state.authenticated || DPRO.qs("#editProductId").value !== productId || !productDialog.open)) return;
       state.currentEditingProduct = updated || state.currentEditingProduct;
       renderProductPhotos(state.currentEditingProduct);
+      if (contractMode()) DPRO.setAlert(productEditorAlert, "商品写真を削除しました。", "success");
     } catch (error) {
-      DPRO.setAlert(productEditorAlert, error.message, "error");
+      DPRO.setAlert(productEditorAlert, contractMode() && error.data?.code === "photo_storage_cleanup_pending" ? "画像ファイルの削除が未完了です。この画面を閉じずに同じ写真の削除を再試行してください。" : error.message, "error");
     } finally {
       DPRO.setButtonBusy(button, false);
     }
